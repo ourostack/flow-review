@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { pairedFactor, nextCorrection, converge, within, medianError, enoughPairs } from '../lib/constrain-calibrate.mjs';
 
 test('a paired factor is the median of each pair, so a slow moment slows both halves and cancels', () => {
@@ -115,6 +117,59 @@ test('a reset (the duty cycle\'s period doubled) starts the learning again', asy
 });
 
 const duty = fileURLToPath(new URL('../lib/constrain-duty.mjs', import.meta.url));
+
+async function virtualDuty(steps) {
+  const shared = new SharedArrayBuffer(4 * 1027);
+  const s = new Int32Array(shared);
+  s[1] = 123;
+  const ratio = new Float64Array(new SharedArrayBuffer(24));
+  ratio[0] = steps[0].ratio;
+  ratio[1] = steps[0].period;
+  const runs = steps.map(() => []);
+  let now = 0, on = 0, phase = 0;
+  const source = readFileSync(duty, 'utf8').replace(/^import .*;\n/gm, '');
+  await runInNewContext(`(async () => { ${source} })()`, {
+    workerData: { shared, ratio: ratio.buffer }, parentPort: { postMessage() {} },
+    performance: { now: () => now },
+    setTimeout: (fn, ms) => {
+      now += Math.max(1, Math.floor(ms));
+      if (ratio[0] <= 1 && ratio[2] === 1) ratio[0] = steps[phase].ratio;
+      fn();
+    },
+    process: { kill: (_pid, signal) => {
+      if (phase === steps.length) return;
+      if (signal === 'SIGSTOP') runs[phase].push(now - on);
+      else {
+        if (runs[phase].length === 250) {
+          if (++phase === steps.length) Atomics.store(s, 0, 1);
+          else {
+            ratio[0] = steps[phase].hold ? 1 : steps[phase].ratio;
+            ratio[1] = steps[phase].period;
+          }
+        }
+        on = now;
+      }
+    } },
+    SharedArrayBuffer, Int32Array, Float64Array, Atomics, Promise,
+  });
+  return runs.map((r) => r.reduce((a, b) => a + b, 0) / r.length);
+}
+
+test('whole-millisecond timers retain fractional run slices, including after a retune or hold', async () => {
+  const cases = [
+    [{ ratio: 4, period: 10 }],
+    [{ ratio: 3.36, period: 10 }, { ratio: 3.44, period: 10 }],
+    [{ ratio: 4, period: 10 }, { ratio: 4, period: 12, hold: true }],
+  ];
+  for (const steps of cases) {
+    const means = await virtualDuty(steps);
+    for (let i = 0; i < steps.length; i++) {
+      const expected = steps[i].period / steps[i].ratio;
+      assert.ok(Math.abs(means[i] - expected) < 0.01, `phase ${i}: ${means[i]} ms per run, expected ${expected}`);
+    }
+  }
+});
+
 const stateOf = (pid) => spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
 // Whether `fn` held at any check within `ms`: the state a stopped-and-continued process is in changes between checks.
 const until = async (fn, ms = 3000) => {

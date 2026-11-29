@@ -308,12 +308,13 @@ test('a constraint that lets short tasks run at full speed is refused, and the c
   const marker = path.join(scratch, 'escaped-ran');
   fs.rmSync(marker, { force: true });
   const summary = await launchConstrained(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`], {
-    cpuMechanism: 'hard-cap', capDuty: false, cgroupPeriodUs: 100_000, overrides: { memoryMB: 0, network: { latencyMs: 0, downKbps: 0, upKbps: 0 } }, log: null,
+    cpuMechanism: 'hard-cap', capDuty: false, retryBurst: false, cgroupPeriodUs: 100_000, overrides: { memoryMB: 0, network: { latencyMs: 0, downKbps: 0, upKbps: 0 } }, log: null,
   }).done;
   console.log(`a hard cap alone on ${summary.platform}: ${describe(summary)}`);
   assert.equal(summary.cpu.dutyCycle, false);
   assert.ok(summary.cpu.burst.achieved < 3, `10 ms tasks measured ${summary.cpu.burst.achieved}×, not let through`);
   assert.equal(summary.cpu.burst.within, false);
+  assert.equal(summary.cpu.burst.attempts, 1, 'a strict consumer never retries a refused short-task measurement');
   assert.equal(summary.cpu.within, false);
   assert.match(summary.error, /on 10 ms tasks \(±25% allowed\)[^\n]*against 4×: the command didn't run/);
   assert.equal(summary.ok, false);
@@ -345,7 +346,7 @@ test('a harness lifts the constraint for its own unconstrained timings and puts 
   const file = path.join(scratch, 'lift.jsonl');
   fs.rmSync(file, { force: true });
   const { iterations } = baseline(100);
-  const run = launchConstrained(process.execPath, [fixture('lift.mjs'), String(iterations), file, '16'], { overrides: { memoryMB: 0, network: { latencyMs: 0, downKbps: 0, upKbps: 0 } }, log: null });
+  const run = launchConstrained(process.execPath, [fixture('lift.mjs'), String(iterations), file, '16'], { retryBurst: false, overrides: { memoryMB: 0, network: { latencyMs: 0, downKbps: 0, upKbps: 0 } }, log: null });
   await assert.rejects(run.lift(), /only while the command runs/, 'not before ready');
   await run.ready;
   const lines = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -360,6 +361,7 @@ test('a harness lifts the constraint for its own unconstrained timings and puts 
   assert.deepEqual(await run.restore(), { lifted: false }, 'restoring a constrained run changes nothing');
   const r0 = lines().length + 1;
   const summary = await run.done;
+  assert.equal(summary.cpu.burst.attempts, 1, 'a strict successful run also measures short tasks once');
   const all = lines();
   const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
   const constrained = median([...all.slice(1, c1), ...all.slice(r0)].map((x) => x.ms));

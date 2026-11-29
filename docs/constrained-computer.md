@@ -228,6 +228,9 @@ under `flow-review constrain`. From code, `launchConstrained(command, args, { pr
 the command line does and returns `{ ready, done, stop, lift, restore }`; `startDelayProxy({ latencyMs, downKbps,
 upKbps })` is the proxy on its own.
 
+Pass `retryBurst: false` to measure short tasks exactly once and refuse an out-of-tolerance result without another
+attempt. The long-work correction limit and both tolerances stay the same.
+
 A harness that measures something the calibration can't reach (an app's own web view, say) can pair its timings the
 same way: `await run.lift()` lets the whole tree run unconstrained (the controls the calibration lifts: the duty cycle
 held with the tree running, a hard cap at no limit), answered once it has taken effect, and `await run.restore()` puts
