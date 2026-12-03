@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { validate } from '../lib/schema.mjs';
+import { setCellDeadline } from '../lib/timeouts.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scratch = path.join(root, '.scratch', 'timeouts');
@@ -15,6 +16,65 @@ const HANG = 'test/fixtures/hang/flows/*.flow.json';
 const COVERAGE = 'test/fixtures/coverage/*.flow.json';
 const cli = (...args) => spawnSync(process.execPath, ['bin/flow-review.mjs', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, FLOW_REVIEW_WORKERS: '1' } });
 const read = (dir) => ({ report: JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8')), findings: fs.readFileSync(path.join(dir, 'findings.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), summary: fs.readFileSync(path.join(dir, 'summary.md'), 'utf8') });
+
+test('a cell timer firing early does not decide the race before the monotonic deadline', async () => {
+  let now = 100;
+  let pending;
+  const delays = [];
+  const options = {
+    now: () => now,
+    schedule: (callback, delay) => { delays.push(delay); pending = callback; return callback; },
+    cancel: () => { pending = null; },
+  };
+  let late;
+  const timeout = new Promise((resolve) => { late = resolve; });
+  let finish;
+  const work = new Promise((resolve) => { finish = resolve; });
+  const deadline = setCellDeadline(3000, late, options);
+  const result = Promise.race([timeout, work]);
+  now = 3099.2;
+  pending();
+  assert.deepEqual(delays, [3000, 1], 'an early callback is rearmed for the remaining time');
+  deadline.finish();
+  finish('done');
+  assert.equal(await result, 'done', 'work completing before the deadline wins');
+  assert.equal(pending, null);
+
+  now = 100;
+  let measured;
+  const deadlineLate = setCellDeadline(3000, (ms) => { measured = ms; }, options);
+  now = 3099.2;
+  pending();
+  assert.equal(measured, undefined);
+  now = 3100.4;
+  pending();
+  assert.equal(measured, 3000, 'timeout is measured when the deadline has actually passed');
+  deadlineLate.cancel();
+});
+
+test('work completion decides against the deadline even when the timer callback is delayed', () => {
+  let now = 100;
+  let pending;
+  const decisions = [];
+  const options = {
+    now: () => now,
+    schedule: (callback) => { pending = callback; return callback; },
+    cancel: () => {},
+  };
+  const expired = setCellDeadline(3000, (result) => decisions.push(result), options);
+  now = 3100.4;
+  expired.finish();
+  pending();
+  assert.deepEqual(decisions, [3000], 'late work is a timeout even when the timer has not run');
+
+  now = 100;
+  const completed = setCellDeadline(3000, (result) => decisions.push(result), options);
+  now = 3099.2;
+  completed.finish();
+  now = 3200;
+  pending();
+  assert.deepEqual(decisions, [3000, 'done'], 'on-time work stays done even if its timer callback runs late');
+});
 
 test('a hung cell becomes a timeout finding and the shard finishes; a hung step fails that step', { timeout: 120_000 }, async (t) => {
   fs.rmSync(scratch, { recursive: true, force: true });

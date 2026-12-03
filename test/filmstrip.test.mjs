@@ -4,13 +4,36 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { analyzeFilmstrip } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, 'test/fixtures/filmstrip');
 const scratch = path.join(root, '.scratch/test-filmstrip');
 const cdpScratch = path.join(root, '.scratch/test-filmstrip-cdp');
+
+test('an early timer wake cannot move the scheduled filmstrip slot backwards', async () => {
+  let now = 0;
+  const delays = [];
+  const delay = async (ms) => {
+    delays.push(ms);
+    now += delays.length === 1 ? ms - 0.5 : ms;
+  };
+  const first = await waitForFilmstripSlot(0, 1, 100, () => now, delay);
+  assert.deepEqual(first, { at: 100, slot: 1, missed: 0 });
+  assert.deepEqual(delays, [100, 0.5], 'the early wake waits for the actual deadline');
+
+  // This sample straddles the next deadline. Slot 1 was captured, so slot 2 is not missed.
+  now += 110;
+  const second = await waitForFilmstripSlot(0, first.slot + 1, 100, () => now, delay);
+  assert.deepEqual(second, { at: 210, slot: 2, missed: 0 });
+  now = 410;
+  const late = await waitForFilmstripSlot(0, second.slot + 1, 100, () => now, delay);
+  assert.deepEqual(late, { at: 410, slot: 4, missed: 1 }, 'a genuinely missed slot is still reported');
+
+  const fractional = await waitForFilmstripSlot(123.456, 1, 100, () => 223.456, delay);
+  assert.equal(fractional.slot, 1, 'floating-point subtraction cannot move a due slot backwards');
+});
 
 test('recorded filmstrip geometry exercises each required detector', () => {
   const recording = JSON.parse(fs.readFileSync(path.join(fixture, 'recorded.json'), 'utf8'));
@@ -132,7 +155,9 @@ test('opt-in run emits a standalone complete packet and records real defects and
   assert.ok(findings.some((f) => f.step === 'accordion-reflow' && f.detector === 'container-content-drift' && f.pass),
     'normal accordion content reflow is not misclassified as visual separation');
   assert.ok(report.filmstrips.length > 0, 'transitions produce filmstrips without a rubric');
-  assert.ok(report.filmstrips.every((strip) => strip.complete), 'all captured transitions are complete');
+  const incomplete = report.filmstrips.filter((strip) => !strip.complete);
+  assert.deepEqual(incomplete.map(({ step, errors, missedIntervals, truncated }) => ({ step, errors, missedIntervals, truncated })),
+    [], 'all captured transitions are complete');
   assert.ok(report.filmstrips.some((strip) => strip.step === 'popup-continue' && strip.frames.some((frame) => frame.windowName === 'filmstrip-preview')), 'a declared journey step runs in the named popup');
   assert.ok(findings.some((f) => f.step === 'popup-done' && f.check === 'step' && f.pass), 'the named popup journey reaches its expected result');
   for (const step of ['chrome-behind', 'chrome-transparent']) {
