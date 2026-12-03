@@ -67,9 +67,10 @@ public struct RunFlowsInput: Codable, Sendable, Hashable {
     public var config: String?
     public var headed: Bool?
     public var evidenceMax: String?
+    public var filmstrip: Bool?
     public var constrained: String?
     public var knownFailing: String?
-    public init(out: String? = nil, shard: String? = nil, failOn: String? = nil, only: String? = nil, times: String? = nil, workers: String? = nil, cells: String? = nil, engine: String? = nil, target: String? = nil, targetVersion: String? = nil, slack: Double? = nil, config: String? = nil, headed: Bool? = nil, evidenceMax: String? = nil, constrained: String? = nil, knownFailing: String? = nil) {
+    public init(out: String? = nil, shard: String? = nil, failOn: String? = nil, only: String? = nil, times: String? = nil, workers: String? = nil, cells: String? = nil, engine: String? = nil, target: String? = nil, targetVersion: String? = nil, slack: Double? = nil, config: String? = nil, headed: Bool? = nil, evidenceMax: String? = nil, filmstrip: Bool? = nil, constrained: String? = nil, knownFailing: String? = nil) {
         self.out = out
         self.shard = shard
         self.failOn = failOn
@@ -84,6 +85,7 @@ public struct RunFlowsInput: Codable, Sendable, Hashable {
         self.config = config
         self.headed = headed
         self.evidenceMax = evidenceMax
+        self.filmstrip = filmstrip
         self.constrained = constrained
         self.knownFailing = knownFailing
     }
@@ -144,6 +146,8 @@ public struct RunFlowsIntent: AppIntent {
     public var headed: Bool?
     @Parameter(title: "Evidence cap", description: "The most evidence to keep: bytes, KB, MB or none.")
     public var evidenceMax: String?
+    @Parameter(title: "Capture filmstrips", description: "Capture timed frames and geometry during web transitions, run deterministic motion detectors, and include ordered frames/contact sheets in blind judge packets.")
+    public var filmstrip: Bool?
     @Parameter(title: "Constrained profile", description: "Slow every page through DevTools, or off.")
     public var constrained: String?
     @Parameter(title: "Known failing list", description: "The list of cells that fail today, each with its issue.")
@@ -167,12 +171,13 @@ public struct RunFlowsIntent: AppIntent {
         self.config = input.config
         self.headed = input.headed
         self.evidenceMax = input.evidenceMax
+        self.filmstrip = input.filmstrip
         self.constrained = input.constrained
         self.knownFailing = input.knownFailing
     }
 
     public var input: RunFlowsInput {
-        RunFlowsInput(out: out, shard: shard, failOn: failOn, only: only, times: times, workers: workers, cells: cells, engine: engine, target: target, targetVersion: targetVersion, slack: slack, config: config, headed: headed, evidenceMax: evidenceMax, constrained: constrained, knownFailing: knownFailing)
+        RunFlowsInput(out: out, shard: shard, failOn: failOn, only: only, times: times, workers: workers, cells: cells, engine: engine, target: target, targetVersion: targetVersion, slack: slack, config: config, headed: headed, evidenceMax: evidenceMax, filmstrip: filmstrip, constrained: constrained, knownFailing: knownFailing)
     }
 
     @MainActor

@@ -5,7 +5,7 @@
 import OuroReins
 
 extension RunFlowsInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["out": .string, "shard": .string, "failOn": .string, "only": .string, "times": .string, "workers": .string, "cells": .string, "engine": .string, "target": .string, "targetVersion": .string, "slack": .number, "config": .string, "headed": .boolean, "evidenceMax": .string, "constrained": .string, "knownFailing": .string], required: []) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["out": .string, "shard": .string, "failOn": .string, "only": .string, "times": .string, "workers": .string, "cells": .string, "engine": .string, "target": .string, "targetVersion": .string, "slack": .number, "config": .string, "headed": .boolean, "evidenceMax": .string, "filmstrip": .boolean, "constrained": .string, "knownFailing": .string], required: []) }
 }
 
 extension ListUnitsInput: ReinsInput {

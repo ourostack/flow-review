@@ -65,6 +65,10 @@
           "type": "string",
           "description": "The most evidence to keep: bytes, KB, MB or none."
         },
+        "filmstrip": {
+          "type": "boolean",
+          "description": "Capture timed frames and geometry during web transitions, run deterministic motion detectors, and include ordered frames/contact sheets in blind judge packets."
+        },
         "constrained": {
           "type": "string",
           "description": "Slow every page through DevTools, or off."

@@ -370,6 +370,24 @@
               "minimum": 0,
               "maximum": 1
             },
+            "filmstripIntervalMs": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 1000,
+              "description": "Fixed milliseconds between transition frames when --filmstrip is enabled."
+            },
+            "filmstripObservationMs": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 3000,
+              "description": "Post-settle observation window for delayed geometry changes and active spinners."
+            },
+            "filmstripMaxWindowMs": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 3000,
+              "description": "Maximum active-transition sampling window; a longer transition is marked incomplete."
+            },
             "overflowPx": {
               "type": "number",
               "minimum": 0
@@ -608,6 +626,7 @@
         "repetition",
         "cls",
         "jank",
+        "filmstrip",
         "designSystem",
         "proofNotice",
         "states",
@@ -788,6 +807,11 @@
         "id": {
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "window": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Select a browser page by window.name for this step; \"main\" selects the original page. Selection stays active for later steps until another window is named."
         },
         "state": {
           "enum": [
