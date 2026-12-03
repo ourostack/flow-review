@@ -26,9 +26,15 @@ The run finds both, and each finding points at a picture. The faint line is repo
 
 ![The bakery menu cropped by flow-review, with the faint "Sold out for today" line from the contrast finding](docs/images/finding-contrast.png)
 
-**The hop.** `--filmstrip` photographs the page every 100 ms through the click that opens the basket, then for a second after it settles. The contact sheet below is one run's own: the basket slides in over the first few frames, and about half a second after the click the note below it jumps down 44 px (frame timing shifts a few tens of milliseconds from run to run). A single screenshot taken after the animation would have shown a tidy page.
+**The hop.** `--filmstrip` photographs the page every 100 ms through the click that opens the basket, then for a second after it settles. Three frames from one run, left to right: before the click, the basket still settling in at +246 ms, and the page at +547 ms, where the note below the basket has dropped 44 px (marked in red). Times count from the filmstrip's first frame and shift a few tens of milliseconds from run to run. A single screenshot taken after the animation would have shown a tidy page.
 
-![A contact sheet of fourteen numbered frames of the bakery page: the basket slides in, then the pickup note drops lower at +554 ms](docs/images/filmstrip-basket.webp)
+<p>
+<img src="docs/images/hop-1-before.png" width="280" alt="The bakery page before the click: the Ember rye row, then the note 'Collect at the blue door on Wick Lane.'">
+<img src="docs/images/hop-2-sliding.png" width="280" alt="At +246 ms the basket has appeared above the note, still fading">
+<img src="docs/images/hop-3-dropped.png" width="280" alt="At +547 ms the note has dropped 44 px below where it was, marked with a dashed red line and a bracket">
+</p>
+
+The whole run is one [contact sheet of fourteen frames](docs/images/filmstrip-basket.webp).
 
 The `post-settle-jump` finding names the container that moved, the 44 px, the frame and the fix, and crops the frame it happened in:
 
