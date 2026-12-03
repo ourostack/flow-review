@@ -14,23 +14,23 @@ It runs locally and in CI. Agents judge only what measurement can't decide, from
 
 ## See it work
 
-The repository carries a made-up bakery page, [`examples/lantern-bakery`](examples/lantern-bakery), with two honest bugs: a faint "Sold out" line, and a pickup note that hops down a moment after the basket opens. One command, on a checkout of this repository:
+The repository carries a made-up bakery page, [`examples/lantern-bakery`](examples/lantern-bakery), with two honest bugs: a faint "Sold out" line, and a pickup note that hops down half a second after the basket opens. On a checkout of this repository, after `npm ci && npx playwright install --only-shell chromium`, one command runs it and writes `report/`:
 
 ```sh
 node bin/flow-review.mjs run examples/lantern-bakery/order.flow.json --filmstrip
 ```
 
-The run finds both, and each finding points at a picture.
+The run finds both, and each finding points at a picture. The faint line is reported at each step that sees it.
 
 **The faint line.** The `contrast` check measured the "Sold out for today" text at 1.82:1 against the 4.5:1 it needs, and cropped the page with the culprit boxed in red:
 
 ![The bakery menu cropped by flow-review, with the faint "Sold out for today" line from the contrast finding](docs/images/finding-contrast.png)
 
-**The hop.** `--filmstrip` photographs the page every 100 ms through the click that opens the basket, then for a second after it settles. The contact sheet below is that run's own: the basket slides in over the first few frames, and at +554 ms the note below it jumps down 44 px. A single screenshot taken after the animation would have shown a tidy page.
+**The hop.** `--filmstrip` photographs the page every 100 ms through the click that opens the basket, then for a second after it settles. The contact sheet below is one run's own: the basket slides in over the first few frames, and about half a second after the click the note below it jumps down 44 px (frame timing shifts a few tens of milliseconds from run to run). A single screenshot taken after the animation would have shown a tidy page.
 
 ![A contact sheet of fourteen numbered frames of the bakery page: the basket slides in, then the pickup note drops lower at +554 ms](docs/images/filmstrip-basket.webp)
 
-The `post-settle-jump` finding names the element, the 44 px, the frame and the fix, and crops the frame it happened in:
+The `post-settle-jump` finding names the container that moved, the 44 px, the frame and the fix, and crops the frame it happened in:
 
 ![The frame flow-review kept for the layout-jump finding, boxed in red](docs/images/finding-layout-jump.png)
 
