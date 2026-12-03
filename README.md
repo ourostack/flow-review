@@ -6,11 +6,35 @@
 
 # flow-review
 
-[Run it](#run-it) · [A flow](#a-flow) · [In CI](#in-ci) · [Releases](https://github.com/ourostack/flow-review/releases) · [More from Ouro](https://github.com/ourostack)
+[See it work](#see-it-work) · [Run it](#run-it) · [A flow](#a-flow) · [In CI](#in-ci) · [Releases](https://github.com/ourostack/flow-review/releases) · [More from Ouro](https://github.com/ourostack)
 
-Deterministic review of user and agent flows. A repository declares its flows in `flows/`; flow-review runs each one across a matrix of browser engines, viewports, themes and reduced motion, measures it with fixed checks, and writes JSON with a small cropped picture for every failure. Agents judge only what measurement can't decide, from packets the run prepares.
+See what a person or an agent would see before you merge: flow-review plays your flows across browser engines, viewports, themes and reduced motion, measures every screen with fixed checks, and writes JSON findings with a small cropped picture of each failure. A repository declares its flows in `flows/`.
 
-It runs locally and in CI, and every check is also a plain function another repository can use as its own conformance test.
+It runs locally and in CI. Agents judge only what measurement can't decide, from packets the run prepares, and every check is also a plain function another repository can use as its own conformance test.
+
+## See it work
+
+The repository carries a made-up bakery page, [`examples/lantern-bakery`](examples/lantern-bakery), with two honest bugs: a faint "Sold out" line, and a pickup note that hops down a moment after the basket opens. One command, on a checkout of this repository:
+
+```sh
+node bin/flow-review.mjs run examples/lantern-bakery/order.flow.json --filmstrip
+```
+
+The run finds both, and each finding points at a picture.
+
+**The faint line.** The `contrast` check measured the "Sold out for today" text at 1.82:1 against the 4.5:1 it needs, and cropped the page with the culprit boxed in red:
+
+![The bakery menu cropped by flow-review, with the faint "Sold out for today" line from the contrast finding](docs/images/finding-contrast.png)
+
+**The hop.** `--filmstrip` photographs the page every 100 ms through the click that opens the basket, then for a second after it settles. The contact sheet below is that run's own: the basket slides in over the first few frames, and at +554 ms the note below it jumps down 44 px. A single screenshot taken after the animation would have shown a tidy page.
+
+![A contact sheet of fourteen numbered frames of the bakery page: the basket slides in, then the pickup note drops lower at +554 ms](docs/images/filmstrip-basket.webp)
+
+The `post-settle-jump` finding names the element, the 44 px, the frame and the fix, and crops the frame it happened in:
+
+![The frame flow-review kept for the layout-jump finding, boxed in red](docs/images/finding-layout-jump.png)
+
+Filmstrip capture is merged on `main` and not yet in a tagged release, so the demo runs from a checkout; the install below gets the same checks without `--filmstrip`.
 
 ## Run it
 

@@ -1,0 +1,17 @@
+{
+  "schema": "flow-review/0",
+  "name": "Lantern Bakery: add a bun to the basket",
+  "surface": "web",
+  "app": {
+    "start": "node test/fixtures/serve.mjs 5317 examples/lantern-bakery/site",
+    "url": "http://127.0.0.1:5317/"
+  },
+  "matrix": { "viewports": ["390x844"], "themes": ["light"], "reducedMotion": [false] },
+  "steps": [
+    { "goto": "/" },
+    { "capture": { "moment": "the menu" } },
+    { "id": "add-bun", "act": { "selector": "[data-name='Cardamom bun']", "verb": "click" }, "expect": { "role": "region", "name": "Your basket" } }
+  ],
+  "checks": { "only": ["contrast", "filmstrip"] },
+  "failOn": "none"
+}

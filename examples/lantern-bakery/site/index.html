@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lantern Bakery</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 17px/1.5 Georgia, serif; background: #fff8ec; color: #2b2118; }
+    header { padding: 20px 20px 8px; }
+    h1 { margin: 0; font-size: 28px; }
+    main { padding: 8px 20px 240px; max-width: 520px; }
+    .item { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid #e6d6bd; }
+    .item small { display: block; }
+    .sold-out { color: #c9b99f; }
+    .add { font: inherit; padding: 0 6px; height: 18px; border: 1px solid #2b2118; background: #fff; border-radius: 4px; font-size: 12px; }
+    #basket { margin-top: 12px; padding: 12px; background: #fff; border: 1px solid #e6d6bd; border-radius: 10px; }
+    #basket[hidden] { display: none; }
+    #basket.opening { animation: slide-in 240ms ease-out both; }
+    @keyframes slide-in { from { opacity: 0; transform: translateY(-24px); } to { opacity: 1; transform: none; } }
+    #pickup { margin-top: 20px; }
+    #pickup.nudged { margin-top: 64px; }
+  </style>
+</head>
+<body>
+  <header><h1>Lantern Bakery</h1><p>Bread by candlelight. Pickup from 7 a.m.</p></header>
+  <main>
+    <section aria-label="Today's bakes">
+      <div class="item"><span>Cardamom bun<small>£3.20</small></span><button class="add" data-name="Cardamom bun">Add</button></div>
+      <div class="item"><span>Moon loaf<small>£5.00</small></span><button class="add" data-name="Moon loaf">Add</button></div>
+      <div class="item"><span>Ember rye<small class="sold-out">Sold out for today</small></span></div>
+    </section>
+    <section id="basket" aria-label="Your basket" hidden><strong>Your basket</strong><p id="basket-list"></p></section>
+    <p id="pickup">Collect at the blue door on Wick Lane.</p>
+  </main>
+  <script>
+    const basket = document.getElementById('basket');
+    const pickup = document.getElementById('pickup');
+    const list = document.getElementById('basket-list');
+    const names = [];
+    for (const button of document.querySelectorAll('.add')) {
+      button.addEventListener('click', () => {
+        names.push(button.dataset.name);
+        list.textContent = names.join(', ');
+        if (basket.hidden) { basket.hidden = false; basket.classList.add('opening'); setTimeout(() => pickup.classList.add('nudged'), 450); }
+      });
+    }
+  </script>
+</body>
+</html>
