@@ -256,3 +256,19 @@ test('CDP boot capture starts with app startup and continues a named-window jour
   assert.ok(findings.some((finding) => finding.step === 'boot-done' && finding.check === 'step' && finding.pass));
   fs.rmSync(cdpScratch, { recursive: true, force: true });
 });
+
+test('the README demo finds the faint line and the post-settle hop', { timeout: 90_000 }, () => {
+  const out = path.join(root, '.scratch/test-filmstrip-demo');
+  fs.rmSync(out, { recursive: true, force: true });
+  const result = spawnSync(process.execPath, [
+    'bin/flow-review.mjs', 'run', 'examples/lantern-bakery/order.flow.json',
+    '--engine', 'chromium', '--filmstrip', '--out', out,
+  ], { cwd: root, encoding: 'utf8', timeout: 85_000 });
+  assert.equal(result.status, 0, `the demo flow is advisory:\n${result.stderr}\n${result.stdout}`);
+  const findings = fs.readFileSync(path.join(out, 'findings.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const failing = findings.filter((finding) => !finding.pass);
+  assert.ok(failing.some((finding) => finding.check === 'contrast' && finding.selector === '.sold-out'));
+  assert.ok(failing.some((finding) => finding.detector === 'post-settle-jump' && finding.geometryDelta === 44));
+  assert.equal(failing.every((finding) => finding.check === 'contrast' || finding.detector === 'post-settle-jump'), true);
+  fs.rmSync(out, { recursive: true, force: true });
+});
