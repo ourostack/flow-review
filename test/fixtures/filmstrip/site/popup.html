@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Named preview</title></head>
+<body>
+  <main>
+    <h1>Preview</h1>
+    <p id="result">A newly opened named window is sampled separately.</p>
+    <button id="continue" onclick="document.querySelector('#result').textContent = 'Done in preview'">Continue here</button>
+  </main>
+  <script>setTimeout(() => console.error('popup fixture error'), 100);</script>
+</body>
+</html>

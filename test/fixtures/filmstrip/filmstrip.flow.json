@@ -1,0 +1,47 @@
+{
+  "schema": "flow-review/0",
+  "name": "Filmstrip fixture",
+  "surface": "web",
+  "app": {
+    "start": "node test/fixtures/serve.mjs 5298 test/fixtures/filmstrip/site",
+    "url": "http://127.0.0.1:5298/"
+  },
+  "matrix": {
+    "viewports": ["390x844"],
+    "themes": ["light"],
+    "reducedMotion": [false]
+  },
+  "steps": [
+    { "goto": "/" },
+    { "id": "clean-initial", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "drift", "act": { "selector": "#drift", "verb": "click" } },
+    { "id": "clean-after-drift", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "coordinated", "act": { "selector": "#coordinated", "verb": "click" } },
+    { "id": "clean-after-coordinated", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "accordion-reflow", "act": { "selector": "#accordion", "verb": "click" } },
+    { "id": "clean-after-accordion", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "spinner", "act": { "selector": "#show-busy", "verb": "click" } },
+    { "id": "clean-after-spinner", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "chrome", "act": { "selector": "#cover-chrome", "verb": "click" } },
+    { "id": "clean-after-chrome", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "chrome-behind", "act": { "selector": "#chrome-behind", "verb": "click" } },
+    { "id": "clean-after-chrome-behind", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "chrome-transparent", "act": { "selector": "#chrome-transparent", "verb": "click" } },
+    { "id": "clean-after-chrome-transparent", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "flicker", "act": { "selector": "#toggle-flicker", "verb": "click" } },
+    { "id": "clean-after-flicker", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "jump", "act": { "selector": "#jump", "verb": "click" } },
+    { "id": "clean", "act": { "selector": "#clean", "verb": "click" } },
+    { "id": "popup", "act": { "selector": "#popup", "verb": "click" } },
+    { "id": "popup-continue", "window": "filmstrip-preview", "act": { "selector": "#continue", "verb": "click" } },
+    { "id": "popup-done", "window": "filmstrip-preview", "waitFor": { "text": "Done in preview" } }
+  ],
+  "checks": {
+    "only": ["filmstrip", "errors"],
+    "thresholds": {
+      "filmstripIntervalMs": 100,
+      "filmstripObservationMs": 1000,
+      "filmstripMaxWindowMs": 3000
+    }
+  }
+}

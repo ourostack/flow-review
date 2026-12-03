@@ -29,6 +29,7 @@ export const run = defineAction({
     config: field.string({ label: "Config", description: "The flow-review.config.json to use.", optional: true }),
     headed: field.boolean({ label: "Headed", description: "Show the browser; refused outside CI.", optional: true }),
     evidenceMax: field.string({ label: "Evidence cap", description: "The most evidence to keep: bytes, KB, MB or none.", optional: true }),
+    filmstrip: field.boolean({ label: "Capture filmstrips", description: "Capture timed frames and geometry during web transitions, run deterministic motion detectors, and include ordered frames/contact sheets in blind judge packets.", optional: true }),
     constrained: field.string({ label: "Constrained profile", description: "Slow every page through DevTools, or off.", optional: true }),
     knownFailing: field.string({ label: "Known failing list", description: "The list of cells that fail today, each with its issue.", optional: true }),
   },

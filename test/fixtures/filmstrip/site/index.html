@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Filmstrip fixture</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 sans-serif; }
+    header#site-chrome { position: fixed; z-index: 2; inset: 0 0 auto; height: 56px; padding: 16px; background: #222; color: white; }
+    main { padding: 72px 16px 300px; }
+    .content { max-width: 340px; }
+    #readable { margin-top: 20px; }
+    .test-drift #readable { transform: translateY(40px); }
+    .test-coordinated .content { transform: translateY(28px); }
+    .test-chrome #readable { transform: translateY(var(--chrome-offset)); }
+    .test-chrome-behind #readable, .test-chrome-transparent #readable { transform: translateY(var(--chrome-offset)); }
+    .test-chrome-behind #site-chrome { z-index: 0; }
+    .test-chrome-transparent #site-chrome { background: transparent; color: transparent; }
+    .test-accordion #accordion-panel { display: block; }
+    #flicker-content { animation: none; }
+    .test-flicker #flicker-content { animation: blink 500ms linear both; }
+    @keyframes blink {
+      0%, 34%, 70%, 100% { opacity: 1; }
+      42%, 62% { opacity: 0; }
+    }
+    #busy-indicator { display: none; position: fixed; right: 12px; bottom: 12px; width: 20px; height: 20px; border: 3px solid #bbb; border-top-color: #222; border-radius: 50%; }
+    .test-spinner #busy-indicator { display: block; animation: rotate 500ms linear infinite; }
+    @keyframes rotate { to { transform: rotate(360deg); } }
+    #delayed { margin-top: 8px; }
+    button { margin: 8px 8px 8px 0; }
+  </style>
+</head>
+<body>
+  <header id="site-chrome">Page header</header>
+  <main>
+    <button id="drift" data-defect="drift">Separate content</button>
+    <button id="coordinated" data-defect="coordinated">Move container and content</button>
+    <button id="accordion" data-defect="accordion">Expand in-flow panel</button>
+    <button id="show-busy" data-defect="spinner">Show persistent spinner</button>
+    <button id="cover-chrome" data-defect="chrome">Cover readable text</button>
+    <button id="chrome-behind" data-defect="chrome-behind">Put chrome behind text</button>
+    <button id="chrome-transparent" data-defect="chrome-transparent">Make chrome transparent</button>
+    <button id="toggle-flicker" data-defect="flicker">Flicker content</button>
+    <button id="jump" data-defect="jump">Jump after settling</button>
+    <button id="clean">Restore clean layout</button>
+    <button id="popup">Open named window</button>
+    <div id="content" class="content" data-filmstrip-content>
+      <div id="accordion-panel">Expanded content reflows the following paragraph in normal document flow.</div>
+      <p id="readable">Readable text moves under fixed chrome.</p>
+      <p id="flicker-content">This ordinary paragraph disappears between frames, then returns.</p>
+      <p id="delayed">This paragraph moves after the transition has settled.</p>
+    </div>
+    <div id="busy-indicator" role="progressbar" aria-label="Loading"></div>
+  </main>
+  <script>
+    for (const button of document.querySelectorAll('[data-defect]')) {
+      const { defect } = button.dataset;
+      button.addEventListener('click', () => {
+        if (['chrome', 'chrome-behind', 'chrome-transparent'].includes(defect)) {
+          const text = document.querySelector('#readable').getBoundingClientRect();
+          const header = document.querySelector('#site-chrome').getBoundingClientRect();
+          document.body.style.setProperty('--chrome-offset', `${header.top + 16 - text.top}px`);
+        }
+        document.body.className = `test-${defect}`;
+        if (defect === 'jump') setTimeout(() => { document.querySelector('#delayed').style.marginTop = '48px'; }, 560);
+      });
+    }
+    document.querySelector('#clean').addEventListener('click', () => {
+      document.body.className = '';
+      document.querySelector('#delayed').style.marginTop = '8px';
+    });
+    document.querySelector('#popup').addEventListener('click', () => {
+      window.open('/popup.html', 'filmstrip-preview', 'width=320,height=240');
+    });
+  </script>
+</body>
+</html>

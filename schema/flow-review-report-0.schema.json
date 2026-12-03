@@ -291,9 +291,10 @@
         "dropped": {
           "type": "object",
           "required": ["evidence", "moments", "bytes"],
-          "properties": { "evidence": { "type": "integer" }, "moments": { "type": "integer" }, "bytes": { "type": "integer" } }
+          "properties": { "evidence": { "type": "integer" }, "moments": { "type": "integer" }, "filmstripFrames": { "type": "integer" }, "contactSheets": { "type": "integer" }, "bytes": { "type": "integer" } }
         },
-        "unjudgedMoments": { "type": "integer" }
+        "unjudgedMoments": { "type": "integer" },
+        "unjudgedFilmstrips": { "type": "integer" }
       }
     },
     "captures": {
@@ -317,6 +318,48 @@
           },
           "crop": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "filmstrips": {
+      "type": "array",
+      "description": "Opt-in transition and eligible CDP app-start recordings. Frames are ordered, timed screenshots with timestamp uncertainty, per-frame geometry, post-settle geometry, observed spinners, capture errors and evidence-completeness status.",
+      "items": {
+        "type": "object",
+        "required": ["flow", "step", "intervalMs", "observationWindowMs", "frames", "complete"],
+        "properties": {
+          "flow": { "type": "string" },
+          "step": { "type": "string" },
+          "intervalMs": { "type": "integer" },
+          "observationWindowMs": { "type": "number" },
+          "transitionWindowMs": { "type": "number" },
+          "postSettleWindowMs": { "type": "number" },
+          "bootAttachDelayMs": { "type": "number" },
+          "missedIntervals": { "type": "integer" },
+          "errors": { "type": "array", "items": { "type": "string" } },
+          "complete": { "type": "boolean" },
+          "packetComplete": { "type": "boolean" },
+          "contactSheet": { "type": "string" },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["index", "scheduledMs", "screenshotAtMs", "geometryAtMs", "phase", "windowName", "viewport", "geometry"],
+              "properties": {
+                "index": { "type": "integer" },
+                "scheduledMs": { "type": "number" },
+                "screenshotAtMs": { "type": ["number", "null"] },
+                "geometryAtMs": { "type": ["number", "null"] },
+                "phase": { "enum": ["start", "transition", "post-settle"] },
+                "windowName": { "type": "string" },
+                "url": { "type": "string" },
+                "viewport": { "type": ["object", "null"] },
+                "geometry": { "type": ["object", "null"] },
+                "image": { "type": "string" },
+                "sampleTiming": { "type": "object" }
+              }
+            }
           }
         }
       }

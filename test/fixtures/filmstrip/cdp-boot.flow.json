@@ -1,0 +1,29 @@
+{
+  "schema": "flow-review/0",
+  "name": "Filmstrip CDP boot fixture",
+  "surface": "cdp",
+  "app": {
+    "start": "node test/fixtures/filmstrip/cdp-app.mjs",
+    "url": "http://127.0.0.1:5308/boot.html",
+    "ready": "stdout-json",
+    "cdpUrl": "${start.cdp}"
+  },
+  "matrix": {
+    "viewports": ["390x844"],
+    "themes": ["light"],
+    "reducedMotion": [false]
+  },
+  "steps": [
+    { "id": "boot-ready", "window": "boot-preview", "waitFor": { "text": "Boot content is observable" } },
+    { "id": "boot-action", "window": "boot-preview", "act": { "selector": "#boot-action", "verb": "click" } },
+    { "id": "boot-done", "window": "boot-preview", "waitFor": { "text": "Boot journey complete" } }
+  ],
+  "checks": {
+    "only": ["filmstrip"],
+    "thresholds": {
+      "filmstripIntervalMs": 250,
+      "filmstripObservationMs": 2500,
+      "filmstripMaxWindowMs": 3000
+    }
+  }
+}

@@ -96,6 +96,12 @@
           "optional": true,
           "kind": "string"
         },
+        "filmstrip": {
+          "label": "Capture filmstrips",
+          "description": "Capture timed frames and geometry during web transitions, run deterministic motion detectors, and include ordered frames/contact sheets in blind judge packets.",
+          "optional": true,
+          "kind": "boolean"
+        },
         "constrained": {
           "label": "Constrained profile",
           "description": "Slow every page through DevTools, or off.",

@@ -25,11 +25,16 @@
     "threshold": {},
     "selector": { "type": "string" },
     "evidence": { "type": "string" },
+    "detector": { "type": "string", "description": "A filmstrip detector: container-content-drift, persistent-spinner, chrome-over-text, post-settle-jump, content-flicker or capture." },
+    "frame": { "type": "integer", "minimum": 0, "description": "The ordered frame index supporting a filmstrip finding." },
+    "frameAtMs": { "type": "number", "description": "The screenshot's actual observation time, relative to the transition capture." },
+    "window": { "type": "string", "description": "The observed browser window name, or its stable window-N fallback." },
+    "incomplete": { "type": "boolean", "description": "The detector could not judge all required samples; a missing frame is never treated as clean." },
     "fix": { "type": "string" },
     "method": { "type": "string", "description": "How this engine measured the check where engines differ: cls by layout-shift entries (Chromium) or sampled positions (WebKit); jank's long tasks by longtask entries or a timer's lateness, and whether slow frames could be split from raster-bound ones." },
     "known": { "type": "string", "description": "A known defect's issue (#N): the step's or flow's known mark, or the known-failing list's entry. Reported, never failing the run." },
     "knownCase": { "type": "string", "description": "The known-failing list's case this finding falls under (a flow file, or <file>:<cell name>)." },
-    "advisory": { "type": "boolean", "description": "An advisory finding (unusedRoute): reported, never counted by --fail-on." },
+    "advisory": { "type": "boolean", "description": "An advisory finding (unusedRoute or a persistent-spinner observation): reported, never counted by --fail-on." },
     "ms": { "type": "number" }
   }
 }
