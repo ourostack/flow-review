@@ -4,13 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { analyzeFilmstrip, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { chromium, webkit } from 'playwright';
+import { launchBrowser } from '../lib/browser.mjs';
+import { launchOptionsFor } from '../lib/engines.mjs';
+import { analyzeFilmstrip, captureTransition, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, 'test/fixtures/filmstrip');
 const scratch = path.join(root, '.scratch/test-filmstrip');
 const cdpScratch = path.join(root, '.scratch/test-filmstrip-cdp');
+const incompleteScratch = path.join(root, '.scratch/test-filmstrip-incomplete');
 
 test('an early timer wake cannot move the scheduled filmstrip slot backwards', async () => {
   let now = 0;
@@ -22,6 +26,9 @@ test('an early timer wake cannot move the scheduled filmstrip slot backwards', a
   const first = await waitForFilmstripSlot(0, 1, 100, () => now, delay);
   assert.deepEqual(first, { at: 100, slot: 1, missed: 0 });
   assert.deepEqual(delays, [100, 0.5], 'the early wake waits for the actual deadline');
+  const oldFirstSlot = Math.floor(99.5 / 100);
+  assert.equal(Math.floor(209.5 / 100) - (oldFirstSlot + 1), 1,
+    'the old ordering counted a false missed interval after the early wake');
 
   // This sample straddles the next deadline. Slot 1 was captured, so slot 2 is not missed.
   now += 110;
@@ -31,8 +38,58 @@ test('an early timer wake cannot move the scheduled filmstrip slot backwards', a
   const late = await waitForFilmstripSlot(0, second.slot + 1, 100, () => now, delay);
   assert.deepEqual(late, { at: 410, slot: 4, missed: 1 }, 'a genuinely missed slot is still reported');
 
-  const fractional = await waitForFilmstripSlot(123.456, 1, 100, () => 223.456, delay);
+  const fractionalStart = 123.456;
+  const fractional = await waitForFilmstripSlot(fractionalStart, 1, 100, () => fractionalStart + 100,
+    async () => assert.fail('an already due fractional deadline must not sleep'));
   assert.equal(fractional.slot, 1, 'floating-point subtraction cannot move a due slot backwards');
+});
+
+test('real missed intervals and transition timeouts remain incomplete', () => {
+  const recording = JSON.parse(fs.readFileSync(path.join(fixture, 'recorded.json'), 'utf8'));
+  const strip = recording.cases[0].strip;
+  for (const error of ['1 scheduled frame interval missed', 'transition sampling stopped at 3000 ms before the transition settled']) {
+    const findings = analyzeFilmstrip({ ...strip, complete: false, errors: [error], truncated: error.startsWith('transition') });
+    const capture = findings.find((finding) => finding.detector === 'capture');
+    assert.equal(capture.incomplete, true);
+    assert.equal(capture.pass, false);
+    assert.equal(capture.measured, error);
+    assert.ok(findings.filter((finding) => finding.pass).every((finding) => !finding.incomplete));
+  }
+});
+
+test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 20_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main><p>Visible content</p></main>');
+    const screenshot = page.screenshot.bind(page);
+    let calls = 0;
+    page.screenshot = async (options) => {
+      if (++calls === 2) await new Promise((resolve) => setTimeout(resolve, 180));
+      return screenshot(options);
+    };
+    const missed = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'missed', action: () => {},
+      intervalMs: 40, observationMs: 400, maxWindowMs: 200,
+    });
+    assert.ok(missed.record.missedIntervals > 0, JSON.stringify(missed.record.errors));
+    assert.equal(missed.record.complete, false);
+    assert.ok(missed.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
+
+    page.screenshot = screenshot;
+    const timeout = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'timeout',
+      action: () => new Promise((resolve) => setTimeout(resolve, 300)),
+      intervalMs: 40, observationMs: 100, maxWindowMs: 80,
+    });
+    assert.equal(timeout.record.truncated, true);
+    assert.equal(timeout.record.complete, false);
+    assert.ok(timeout.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
+  } finally {
+    await browser.close();
+    fs.rmSync(incompleteScratch, { recursive: true, force: true });
+  }
 });
 
 test('recorded filmstrip geometry exercises each required detector', () => {
