@@ -58,3 +58,18 @@ directory under `$HOME`.
 
 `test/beginframe.test.mjs` is a manual check (CI has no Linux headless shell for it yet). It plays a 160 ms opacity fade and expects about ten distinct frames; it is skipped unless
 `FLOW_REVIEW_HEADLESS_SHELL` is set. If every frame hashes the same, the style flush in step 2 is missing.
+
+## Checks on the painted frames
+
+`lib/frame-checks.mjs` reads the JPEGs a recording writes, so it sees what was painted, not what the DOM holds.
+`blankRuns(frames, rect)` finds runs of two or more frames in which the pane at `rect` is near-uniform (99.5% of its
+pixels within 6 per channel of its commonest colour), the blank pane a Place switch shows when the new view has no
+skeleton. A lone spinner doesn't stop a pane counting as blank. A run the pane's content surrounds is a flash of blank
+and fails; one touching the start or end of the recording carries `open` for the caller to judge.
+
+```sh
+node lib/frame-checks.mjs <frames-dir> <x,y,width,height> [--min-run n]   # one JSON line per run; exit 1 on a flash
+```
+
+Run it on the frames of each journey step that switches a view, with the pane's rectangle read from the DOM when the
+step starts. It takes milliseconds per recording.
