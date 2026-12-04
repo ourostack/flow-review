@@ -19,6 +19,10 @@ Chrome's headless shell runs with `--enable-begin-frame-control`, so nothing ren
 
 `frameTimeTicks` alone does not drive animation time; the virtual-time budget does.
 
+A page that holds a stream open (server-sent events, like Tandem's window) never finishes the default
+"wait for pending fetches" step, so `frame()` stalls. Launch with `policy: "advance"` and sleep a few real milliseconds
+after each frame so responses can arrive; animation timing stays on the virtual clock.
+
 ```js
 import { launch } from "./lib/beginframe.mjs"  // not a package export yet; import it by path;
 
@@ -26,7 +30,7 @@ const page = await launch({ bin: process.env.FLOW_REVIEW_HEADLESS_SHELL, width: 
 await page.goto("http://127.0.0.1:4173/");
 await page.eval(`document.querySelector("[data-place]").click(); 0`);
 await page.record(30, (jpeg, i) => fs.writeFileSync(`frames/${String(i).padStart(4, "0")}.jpg`, jpeg));
-page.close();
+await page.close();
 ```
 
 Input (`click`, `wheel`, `type`, `key`) is raw CDP, so find elements with `eval` and coordinates, not Playwright locators.
@@ -49,5 +53,5 @@ directory under `$HOME`.
 
 ## Check it works
 
-`test/beginframe.test.mjs` plays a 160 ms opacity fade and expects about ten distinct frames; it is skipped unless
+`test/beginframe.test.mjs` is a manual check (CI has no Linux headless shell for it yet). It plays a 160 ms opacity fade and expects about ten distinct frames; it is skipped unless
 `FLOW_REVIEW_HEADLESS_SHELL` is set. If every frame hashes the same, the style flush in step 2 is missing.
