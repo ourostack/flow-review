@@ -17,7 +17,10 @@ Chrome's headless shell runs with `--enable-begin-frame-control`, so nothing ren
    previous style state, and a fade comes out as one repeated frame;
 3. calls `HeadlessExperimental.beginFrame` with a screenshot request, so the pixels are this frame's.
 
-`frameTimeTicks` alone does not drive animation time; the virtual-time budget does.
+`frameTimeTicks` must be on Chrome's own monotonic clock (on Linux the same clock as `process.hrtime`), and `frame()` anchors it there and
+adds one frame each call. A made-up base such as 1000 is before the page existed: the document timeline then never advances, and every
+CSS animation and transition stalls at its start. A Place switch that fades its content in stays at opacity 0, so the DOM is full and the
+screenshot is blank below the top bar. If `document.timeline.currentTime` doesn't move between frames, this is the cause.
 
 A page that holds a stream open (server-sent events, like Tandem's window) never finishes the default
 "wait for pending fetches" step, so `frame()` stalls. Launch with `policy: "advance"` and sleep a few real milliseconds
