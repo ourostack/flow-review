@@ -68,8 +68,8 @@ skeleton. A lone spinner doesn't stop a pane counting as blank. A run the pane's
 and fails; one touching the start or end of the recording carries `open` for the caller to judge.
 
 ```sh
-node lib/frame-checks.mjs <frames-dir> <x,y,width,height> [--min-run n]   # one JSON line per run; exit 1 on a flash
+node lib/frame-checks.mjs <frames-dir> <x,y,width,height> [--min-run n] [--fps n]   # one JSON line per run; exit 1 on a flash
 ```
 
-Run it on the frames of each journey step that switches a view, with the pane's rectangle read from the DOM when the
+Run it on the frames of each journey step that switches a view, with `--fps` the rate the frames were taken at (60 by default), and the pane's rectangle read from the DOM when the
 step starts. It takes milliseconds per recording.
