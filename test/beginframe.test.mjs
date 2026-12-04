@@ -6,7 +6,7 @@ import { launch } from "../lib/beginframe.mjs";
 
 const bin = process.env.FLOW_REVIEW_HEADLESS_SHELL;
 
-test("a 160 ms fade is about ten distinct frames,", { skip: !bin && "FLOW_REVIEW_HEADLESS_SHELL not set" }, async () => {
+test("a 160 ms fade is about ten distinct frames", { skip: !bin && "FLOW_REVIEW_HEADLESS_SHELL not set" }, async () => {
   const page = await launch({ bin, width: 400, height: 200 });
   try {
     const html = `<body style="margin:0;background:#fff"><div id=a style="width:400px;height:200px;background:#06c;opacity:0;transition:opacity 160ms linear"></div></body>`;
