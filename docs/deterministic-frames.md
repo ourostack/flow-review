@@ -19,6 +19,10 @@ Chrome's headless shell runs with `--enable-begin-frame-control`, so nothing ren
 
 `frameTimeTicks` alone does not drive animation time; the virtual-time budget does.
 
+A page that holds a stream open (server-sent events, like Tandem's window) never finishes the default
+"wait for pending fetches" step, so `frame()` stalls. Launch with `policy: "advance"` and sleep a few real milliseconds
+after each frame so responses can arrive; animation timing stays on the virtual clock.
+
 ```js
 import { launch } from "./lib/beginframe.mjs"  // not a package export yet; import it by path;
 
