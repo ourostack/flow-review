@@ -72,6 +72,8 @@ In CI, use the action instead ([In CI](#in-ci)): it installs everything itself.
 
 New to flows? [How to write a flow](docs/writing-a-flow.md) walks through a first flow and the mistakes that make runs flaky.
 
+For per-frame motion checks that a loaded machine cannot flake, see [Deterministic 60 fps frames](docs/deterministic-frames.md).
+
 `flows/site/read-plan.flow.ts`:
 
 ```ts

@@ -1,0 +1,53 @@
+# Deterministic 60 fps frames
+
+Screen recordings of a loaded machine drop frames, so a motion check can flake or miss a 160 ms fade entirely.
+`lib/beginframe.mjs` steps a page one 60 Hz frame at a time on a virtual clock instead of recording it, so a fade of
+160 ms is always about ten distinct frames, whatever else the machine is doing.
+
+Use it for per-frame checks (does this animate, how many frames does it take, does something flash) and as the capture
+step for the critic. For flows and the filmstrip, see the [README](../README.md).
+
+## How it works
+
+Chrome's headless shell runs with `--enable-begin-frame-control`, so nothing renders until you ask. Each `frame()`:
+
+1. gives the page a virtual-time budget of 1000/60 ms (`Emulation.setVirtualTimePolicy`), so timers, CSS transitions and
+   `requestAnimationFrame` move exactly one frame and then pause;
+2. reads `document.documentElement.getAnimations()`, which flushes style. Without this the screenshot shows the
+   previous style state, and a fade comes out as one repeated frame;
+3. calls `HeadlessExperimental.beginFrame` with a screenshot request, so the pixels are this frame's.
+
+`frameTimeTicks` alone does not drive animation time; the virtual-time budget does.
+
+```js
+import { launch } from "./lib/beginframe.mjs"  // not a package export yet; import it by path;
+
+const page = await launch({ bin: process.env.FLOW_REVIEW_HEADLESS_SHELL, width: 1440, height: 900 });
+await page.goto("http://127.0.0.1:4173/");
+await page.eval(`document.querySelector("[data-place]").click(); 0`);
+await page.record(30, (jpeg, i) => fs.writeFileSync(`frames/${String(i).padStart(4, "0")}.jpg`, jpeg));
+page.close();
+```
+
+Input (`click`, `wheel`, `type`, `key`) is raw CDP, so find elements with `eval` and coordinates, not Playwright locators.
+Frame folders go straight to the critic.
+
+## Where it runs
+
+Linux only. BeginFrameControl is not supported on macOS ("BeginFrameControl is not supported on MacOS yet"), and
+Playwright's own Chromium cannot drive it (`beginFrame` hangs). Run it in a container, which also keeps the laptop's
+load out of the result:
+
+```sh
+docker run --rm -v "$PWD:/work" -w /work \
+  -e FLOW_REVIEW_HEADLESS_SHELL=/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux-arm64/chrome-headless-shell \
+  mcr.microsoft.com/playwright:v1.64.1-noble node --test test/beginframe.test.mjs
+```
+
+Match the chromium revision to the image (`ls /ms-playwright`); on x64 the folder ends `-linux`. With colima, mount a
+directory under `$HOME`.
+
+## Check it works
+
+`test/beginframe.test.mjs` plays a 160 ms opacity fade and expects about ten distinct frames; it is skipped unless
+`FLOW_REVIEW_HEADLESS_SHELL` is set. If every frame hashes the same, the style flush in step 2 is missing.
