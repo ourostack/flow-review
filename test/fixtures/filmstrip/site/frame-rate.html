@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { margin: 0; }
+    main { padding: 24px; }
+    #pill { position: absolute; left: 40px; top: 40px; width: 40px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: #3478f6; }
+  </style>
+</head>
+<body>
+  <main>
+    <button id="pill" aria-label="Animated pill"></button>
+  </main>
+  <script>
+    function runTransition(defect) {
+      const pill = document.querySelector('#pill');
+      return new Promise((resolve) => {
+        pill.style.transition = 'transform 150ms linear';
+        pill.style.transform = 'translateX(10px)';
+        const start = performance.now();
+        const finish = () => {
+          if (performance.now() - start < 150) {
+            requestAnimationFrame(finish);
+            return;
+          }
+          pill.style.transition = 'none';
+          if (defect) pill.style.transform = 'translateX(10.25px)';
+          requestAnimationFrame(() => {
+            pill.style.transform = 'translateX(10px)';
+            setTimeout(resolve, 80);
+          });
+        };
+        requestAnimationFrame(finish);
+      });
+    }
+  </script>
+</body>
+</html>

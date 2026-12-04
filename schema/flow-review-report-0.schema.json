@@ -324,7 +324,7 @@
     },
     "filmstrips": {
       "type": "array",
-      "description": "Opt-in transition and eligible CDP app-start recordings. Frames are ordered, timed screenshots with timestamp uncertainty, per-frame geometry, post-settle geometry, observed spinners, capture errors and evidence-completeness status.",
+      "description": "Opt-in transition and eligible CDP app-start recordings. Frames are ordered screencast screenshots or explicit interval fallbacks with capture timestamps, per-frame requestAnimationFrame geometry and device-pixel ratio, post-settle geometry, observed spinners, capture errors and evidence-completeness status.",
       "items": {
         "type": "object",
         "required": ["flow", "step", "intervalMs", "observationWindowMs", "frames", "complete"],
@@ -336,6 +336,8 @@
           "transitionWindowMs": { "type": "number" },
           "postSettleWindowMs": { "type": "number" },
           "bootAttachDelayMs": { "type": "number" },
+          "captureMethod": { "enum": ["cdp-screencast", "interval-fallback", "mixed"] },
+          "notices": { "type": "array", "items": { "type": "string" } },
           "missedIntervals": { "type": "integer" },
           "errors": { "type": "array", "items": { "type": "string" } },
           "complete": { "type": "boolean" },
@@ -357,6 +359,9 @@
                 "viewport": { "type": ["object", "null"] },
                 "geometry": { "type": ["object", "null"] },
                 "image": { "type": "string" },
+                "imageRequired": { "type": "boolean" },
+                "captureMethod": { "enum": ["cdp-screencast", "interval-fallback"] },
+                "captureTimestamp": { "type": "number" },
                 "sampleTiming": { "type": "object" }
               }
             }

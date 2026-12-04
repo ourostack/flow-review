@@ -25,7 +25,7 @@
     "threshold": {},
     "selector": { "type": "string" },
     "evidence": { "type": "string" },
-    "detector": { "type": "string", "description": "A filmstrip detector: container-content-drift, persistent-spinner, chrome-over-text, post-settle-jump, content-flicker or capture." },
+    "detector": { "type": "string", "description": "A filmstrip detector: container-content-drift, persistent-spinner, chrome-over-text, post-settle-jump, content-flicker, off-device-pixel-grid, inputless-subpixel-drift or capture." },
     "frame": { "type": "integer", "minimum": 0, "description": "The ordered frame index supporting a filmstrip finding." },
     "frameAtMs": { "type": "number", "description": "The screenshot's actual observation time, relative to the transition capture." },
     "window": { "type": "string", "description": "The observed browser window name, or its stable window-N fallback." },

@@ -53,6 +53,30 @@ test('keepEvidence keeps failing crops first, then judged moments, under the cap
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('filmstrip evidence keeps every frame geometry while budgeting only finding-adjacent images and the contact sheet', () => {
+  const dir = path.join(scratch, 'filmstrip');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const file = (rel, n) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), Buffer.alloc(n)); };
+  file('filmstrips/near.png', 4);
+  file('filmstrips/contact.png', 3);
+  file('filmstrips/unneeded.png', 5);
+  const strip = {
+    complete: true,
+    contactSheet: 'filmstrips/contact.png',
+    frames: [
+      { image: 'filmstrips/near.png', imageRequired: true, geometry: { devicePixelRatio: 2 } },
+      { imageRequired: false, geometry: { devicePixelRatio: 2 } },
+    ],
+  };
+  const result = keepEvidence({ outDir: dir, findings: [], captures: [], judged: new Set(), filmstrips: [strip], maxBytes: 7 });
+  assert.equal(result.evidence.bytes, 7);
+  assert.equal(strip.packetComplete, true);
+  assert.deepEqual(strip.frames.map((frame) => frame.geometry.devicePixelRatio), [2, 2]);
+  assert.equal(strip.frames[1].image, undefined);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'filmstrips')).sort(), ['contact.png', 'near.png']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a run under a small cap keeps what fits, records the rest, and still gives judges only pictures it has', { timeout: 180_000 }, () => {
   const out = path.join(scratch, 'run');
   fs.rmSync(out, { recursive: true, force: true });
