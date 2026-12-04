@@ -374,7 +374,7 @@
               "type": "integer",
               "minimum": 16,
               "maximum": 1000,
-              "description": "Fixed milliseconds between transition frames when --filmstrip is enabled."
+              "description": "Fixed milliseconds between transition frames only when the Chromium screencast is unavailable."
             },
             "filmstripObservationMs": {
               "type": "integer",

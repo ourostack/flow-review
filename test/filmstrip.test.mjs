@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, captureTransition, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, captureTransition, phaseForScreencastFrame, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,6 +15,48 @@ const fixture = path.join(root, 'test/fixtures/filmstrip');
 const scratch = path.join(root, '.scratch/test-filmstrip');
 const cdpScratch = path.join(root, '.scratch/test-filmstrip-cdp');
 const incompleteScratch = path.join(root, '.scratch/test-filmstrip-incomplete');
+const frameRateScratch = path.join(root, '.scratch/test-filmstrip-frame-rate');
+
+async function inspectEvidenceImage(file, box) {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    const extension = path.extname(file) === '.webp' ? 'webp' : 'png';
+    const src = `data:image/${extension};base64,${fs.readFileSync(file).toString('base64')}`;
+    return await page.evaluate(async ({ src, box }) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let opaquePixels = 0;
+      let redPixels = 0;
+      const isRed = (offset) => pixels[offset] > 200 && pixels[offset + 1] < 80 && pixels[offset + 2] < 80 && pixels[offset + 3] > 0;
+      for (let offset = 0; offset < pixels.length; offset += 4) {
+        if (pixels[offset + 3] > 0) opaquePixels++;
+        if (isRed(offset)) redPixels++;
+      }
+      const cropX = Math.max(0, Math.floor(box.x - 24));
+      const cropY = Math.max(0, Math.floor(box.y - 24));
+      const targetX = Math.round(box.x - cropX + box.width / 2);
+      const targetY = Math.round(box.y - cropY);
+      let redAtExpectedTop = false;
+      for (let y = Math.max(0, targetY - 3); y < Math.min(canvas.height, targetY + 4); y++) {
+        for (let x = Math.max(0, targetX - 4); x < Math.min(canvas.width, targetX + 5); x++) {
+          if (isRed((y * canvas.width + x) * 4)) redAtExpectedTop = true;
+        }
+      }
+      return { width: canvas.width, height: canvas.height, opaquePixels, redPixels, redAtExpectedTop };
+    }, { src, box });
+  } finally {
+    await browser.close();
+  }
+}
 
 test('an early timer wake cannot move the scheduled filmstrip slot backwards', async () => {
   let now = 0;
@@ -44,6 +86,16 @@ test('an early timer wake cannot move the scheduled filmstrip slot backwards', a
   assert.equal(fractional.slot, 1, 'floating-point subtraction cannot move a due slot backwards');
 });
 
+test('a queued screencast frame keeps its capture phase when delivered after the action settles', () => {
+  const timing = { firstTimestamp: 10, firstReceivedAt: 1000, actionDoneAt: 1100 };
+  const deliveredAt = 1200;
+  assert.ok(deliveredAt > timing.actionDoneAt, 'the protocol event is handled after action completion');
+  assert.equal(phaseForScreencastFrame({ ...timing, timestamp: 10.05 }), 'transition',
+    'a transition frame delivered late is not reordered into post-settle');
+  assert.equal(phaseForScreencastFrame({ ...timing, timestamp: 10.15 }), 'post-settle',
+    'frames captured after action completion remain post-settle');
+});
+
 test('real missed intervals and transition timeouts remain incomplete', () => {
   const recording = JSON.parse(fs.readFileSync(path.join(fixture, 'recorded.json'), 'utf8'));
   const strip = recording.cases[0].strip;
@@ -63,6 +115,9 @@ test('capture reports a genuinely missed interval and a transition past its limi
   try {
     const page = await browser.newPage();
     await page.setContent('<main><p>Visible content</p></main>');
+    const context = page.context();
+    const originalCDPSession = context.newCDPSession;
+    context.newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
     const screenshot = page.screenshot.bind(page);
     let calls = 0;
     page.screenshot = async (options) => {
@@ -70,8 +125,8 @@ test('capture reports a genuinely missed interval and a transition past its limi
       return screenshot(options);
     };
     const missed = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'missed', action: () => {},
-      intervalMs: 40, observationMs: 400, maxWindowMs: 200,
+      page, browser, outDir: incompleteScratch, step: 'missed', action: () => new Promise((resolve) => setTimeout(resolve, 500)),
+      intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
     });
     assert.ok(missed.record.missedIntervals > 0, JSON.stringify(missed.record.errors));
     assert.equal(missed.record.complete, false);
@@ -86,6 +141,7 @@ test('capture reports a genuinely missed interval and a transition past its limi
     assert.equal(timeout.record.truncated, true);
     assert.equal(timeout.record.complete, false);
     assert.ok(timeout.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
+    context.newCDPSession = originalCDPSession;
   } finally {
     await browser.close();
     fs.rmSync(incompleteScratch, { recursive: true, force: true });
@@ -131,6 +187,29 @@ test('recorded filmstrip geometry exercises each required detector', () => {
       assert.deepEqual(finding.box, lastVisible.rect, 'crop geometry comes from the last visible sample');
     }
   }
+});
+
+test('a finding keeps its detector box when the nearest frame omitted that element', () => {
+  const recording = JSON.parse(fs.readFileSync(path.join(fixture, 'recorded.json'), 'utf8'));
+  const strip = JSON.parse(JSON.stringify(recording.cases.find((item) => item.name === 'drift').strip));
+  const nearestFrame = strip.frames.at(-1);
+  nearestFrame.geometry.elements = nearestFrame.geometry.elements.filter((element) => element.selector !== '#readable');
+  strip.settleGeometry[0].atMs = nearestFrame.screenshotAtMs;
+  const finding = analyzeFilmstrip(strip).find((item) => item.detector === 'container-content-drift');
+  const detectorBox = strip.settleGeometry[0].geometry.elements.find((element) => element.selector === '#readable').rect;
+  assert.deepEqual(finding.box, detectorBox, 'the detector geometry supplies a crop when the nearest frame has no matching element');
+});
+
+test('frames captured after the endpoint do not erase persistent-spinner state', () => {
+  const recording = JSON.parse(fs.readFileSync(path.join(fixture, 'recorded.json'), 'utf8'));
+  const strip = JSON.parse(JSON.stringify(recording.cases.find((item) => item.name === 'spinner').strip));
+  const lateFrame = JSON.parse(JSON.stringify(strip.frames.at(-1)));
+  lateFrame.index = strip.frames.length;
+  lateFrame.screenshotAtMs = strip.endpoints[0].atMs + 20;
+  lateFrame.geometryAtMs = strip.endpoints[0].atMs + 20;
+  lateFrame.phase = 'post-settle';
+  strip.frames.push(lateFrame);
+  assert.equal(analyzeFilmstrip(strip).find((item) => item.detector === 'persistent-spinner').pass, false);
 });
 
 test('chrome occlusion requires painted overlap above text and crops use the nearest frame', () => {
@@ -182,7 +261,157 @@ test('chrome occlusion requires painted overlap above text and crops use the nea
     'normal in-flow reflow such as an expanded accordion is not transformed separation');
 });
 
-test('opt-in run emits a standalone complete packet and records real defects and named windows', { timeout: 90_000 }, () => {
+test('frame-rate geometry detects a one-frame off-grid resting edge and inputless subpixel drift', () => {
+  const strip = (defect) => {
+    const make = (index, atMs, x) => ({
+      index,
+      window: 0,
+      windowName: 'main',
+      phase: atMs < 150 ? 'transition' : 'post-settle',
+      screenshotAtMs: atMs,
+      geometryAtMs: atMs,
+      image: `frame-${index}.png`,
+      geometry: {
+        documentId: 'doc',
+        devicePixelRatio: 2,
+        inputSequence: 1,
+        viewport: { width: 390, height: 844 },
+        animations: { running: 0 },
+        elements: [{
+          key: 1,
+          selector: '#pill',
+          label: 'pill',
+          kind: 'control',
+          visible: true,
+          runningAnimations: 0,
+          transformed: true,
+          rect: { x, y: 10, width: 40, height: 20 },
+          layoutRect: { x, y: 10, width: 40, height: 20 },
+        }],
+      },
+    });
+    const xs = defect ? [10, 10, 10, 10.25, 10, 10, 10] : [10, 10, 10, 10, 10, 10, 10];
+    return {
+      observationWindowMs: 200,
+      errors: [],
+      complete: true,
+      frames: xs.map((x, index) => make(index, index * 25, x)),
+      settleGeometry: [],
+      endpoints: [],
+    };
+  };
+  const dense = strip(true);
+  const sampledAt100Ms = { ...dense, frames: dense.frames.filter((frame) => frame.screenshotAtMs % 100 === 0) };
+  const findings = analyzeFilmstrip(dense);
+  assert.equal(findings.find((finding) => finding.detector === 'off-device-pixel-grid').pass, false);
+  assert.equal(findings.find((finding) => finding.detector === 'inputless-subpixel-drift').pass, false);
+  const endOfTransitionDefect = strip(false);
+  endOfTransitionDefect.frames[6].geometry.elements[0].rect.x = 10.25;
+  endOfTransitionDefect.frames[5].geometry.animations.running = 1;
+  endOfTransitionDefect.frames[5].geometry.elements[0].runningAnimations = 1;
+  assert.equal(analyzeFilmstrip(endOfTransitionDefect).find((finding) => finding.detector === 'off-device-pixel-grid').pass, false,
+    'a final resting defect is detected with only a preceding aligned frame while the previous frame is still animating');
+  assert.equal(analyzeFilmstrip(sampledAt100Ms).find((finding) => finding.detector === 'off-device-pixel-grid').pass, true,
+    'the one-frame defect falls between 100 ms samples');
+  assert.equal(analyzeFilmstrip(strip(false)).find((finding) => finding.detector === 'off-device-pixel-grid').pass, true);
+  assert.equal(analyzeFilmstrip(strip(false)).find((finding) => finding.detector === 'inputless-subpixel-drift').pass, true);
+  const layoutOffset = strip(true);
+  for (const frame of layoutOffset.frames) frame.geometry.elements[0].transformed = false;
+  assert.equal(analyzeFilmstrip(layoutOffset).find((finding) => finding.detector === 'off-device-pixel-grid').pass, false,
+    'a one-frame layout offset is detected even without a CSS transform');
+  const stableFractionalLayout = strip(false);
+  for (const frame of stableFractionalLayout.frames) {
+    frame.geometry.elements[0].transformed = false;
+    frame.geometry.elements[0].rect.x = 10.25;
+  }
+  assert.equal(analyzeFilmstrip(stableFractionalLayout).find((finding) => finding.detector === 'off-device-pixel-grid').pass, true,
+    'stable fractional layout is not mistaken for a one-frame resting defect');
+  const persistentFractionalTransform = strip(false);
+  for (const frame of persistentFractionalTransform.frames) {
+    frame.geometry.elements[0].rect.x = 10.25;
+    frame.geometry.elements[0].layoutRect.x = 10;
+    frame.geometry.elements[0].transformed = true;
+  }
+  assert.equal(analyzeFilmstrip(persistentFractionalTransform).find((finding) => finding.detector === 'off-device-pixel-grid').pass, true,
+    'a persistent fractional edge is not mistaken for a one-frame defect');
+  const navigationOnly = strip(false);
+  navigationOnly.frames = navigationOnly.frames.slice(0, 2);
+  navigationOnly.frames[0].geometry.documentId = 'before-navigation';
+  navigationOnly.frames[1].geometry.documentId = 'after-navigation';
+  const navigationDrift = analyzeFilmstrip(navigationOnly).find((finding) => finding.detector === 'inputless-subpixel-drift');
+  assert.equal(navigationDrift.pass, true, 'frames from different documents are not treated as an inputless drift failure');
+  assert.equal(navigationDrift.incomplete, true, 'the report remains transparent that there was no comparable frame pair');
+  assert.match(navigationDrift.measured, /no consecutive frames share a document after navigation/);
+  const ancestorAnimation = strip(true);
+  for (const frame of ancestorAnimation.frames.slice(2, 5)) frame.geometry.animations.running = 1;
+  assert.equal(analyzeFilmstrip(ancestorAnimation).find((finding) => finding.detector === 'off-device-pixel-grid').pass, true,
+    'fractional geometry during a document animation is not treated as resting');
+});
+
+test('Chromium screencast catches the one-frame defect between interval samples and reports fallback', { timeout: 45_000 }, async () => {
+  fs.rmSync(frameRateScratch, { recursive: true, force: true });
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  const context = await browser.newContext({ viewport: { width: 390, height: 240 }, deviceScaleFactor: 1 });
+  try {
+    const page = await context.newPage();
+    await page.setContent(fs.readFileSync(path.join(fixture, 'site/frame-rate.html'), 'utf8'));
+    const capture = (step, defect) => captureTransition({
+      page,
+      browser,
+      outDir: path.join(frameRateScratch, step),
+      step,
+      intervalMs: 100,
+      observationMs: 80,
+      maxWindowMs: 500,
+      action: () => page.evaluate((hasDefect) => window.runTransition(hasDefect), defect),
+    });
+    const defect = await capture('one-frame-defect', true);
+    assert.equal(defect.record.captureMethod, 'cdp-screencast');
+    assert.ok(defect.record.frames.length > 5, `${defect.record.frames.length} frames captured over a 150 ms transition`);
+    assert.ok(defect.record.frames.every((frame) => Number.isFinite(frame.captureTimestamp)), 'each screenshot keeps the CDP metadata timestamp');
+    assert.ok(defect.record.frames.every((frame) => Number.isFinite(frame.geometry?.devicePixelRatio)), 'each frame keeps its DPR');
+    assert.ok(defect.record.frames.every((frame) => Number.isFinite(frame.sampleTiming.geometry?.pageAtMs)),
+      'each geometry sample was acquired in the page animation-frame loop');
+    assert.ok(defect.record.frames.every((frame, index, frames) => index === 0 || frame.captureTimestamp > frames[index - 1].captureTimestamp),
+      'protocol frame timestamps stay in display order');
+    const offGrid = defect.findings.find((finding) => finding.detector === 'off-device-pixel-grid');
+    assert.equal(offGrid?.pass, false, JSON.stringify(defect.findings));
+    assert.ok(defect.record.frames.filter((frame) => frame.imageRequired).length <= 3, 'only finding-adjacent frame images are retained');
+    assert.ok(defect.record.frames.every((frame) => frame.geometry), 'geometry is retained for every captured frame');
+    assert.ok(defect.record.contactSheet, 'the full sequence has a contact sheet');
+    const resetPill = () => page.evaluate(() => new Promise((resolve) => {
+      const pill = document.querySelector('#pill');
+      pill.style.transition = 'none';
+      pill.style.transform = 'translateX(0px)';
+      requestAnimationFrame(resolve);
+    }));
+    await resetPill();
+    const original = context.newCDPSession;
+    context.newCDPSession = async () => { throw new Error('CDP intentionally unavailable'); };
+    try {
+      const fallback = await capture('fallback', true);
+      assert.equal(fallback.record.captureMethod, 'interval-fallback');
+      assert.match(fallback.record.notices.join(' '), /CDP screencast unavailable.*interval sampler/);
+      assert.ok(fallback.record.frames.every((frame) => frame.captureMethod === 'interval-fallback'));
+      assert.equal(fallback.findings.find((finding) => finding.detector === 'off-device-pixel-grid')?.pass, true,
+        'the 100 ms fallback sampler misses the one-frame defect');
+    } finally {
+      context.newCDPSession = original;
+    }
+
+    await resetPill();
+    const clean = await capture('clean-transition', false);
+    assert.equal(clean.record.captureMethod, 'cdp-screencast');
+    assert.equal(clean.findings.find((finding) => finding.detector === 'off-device-pixel-grid')?.pass, true);
+    assert.equal(clean.findings.find((finding) => finding.detector === 'inputless-subpixel-drift')?.pass, true);
+
+  } finally {
+    await browser.close();
+    fs.rmSync(frameRateScratch, { recursive: true, force: true });
+  }
+});
+
+test('opt-in run emits a standalone complete packet and records real defects and named windows', { timeout: 90_000 }, async () => {
   fs.rmSync(scratch, { recursive: true, force: true });
   const result = spawnSync(process.execPath, [
     'bin/flow-review.mjs', 'run', 'test/fixtures/filmstrip/filmstrip.flow.json',
@@ -205,8 +434,16 @@ test('opt-in run emits a standalone complete packet and records real defects and
     assert.ok(finding && finding.pass === false && !finding.incomplete, `${step} should fail ${detector}`);
     assert.ok(finding.evidence && fs.statSync(path.join(scratch, finding.evidence)).size > 0, `${step} ${detector} has a cropped evidence image`);
   }
+  const jumpFinding = findings.find((finding) => finding.step === 'jump' && finding.detector === 'post-settle-jump');
+  const jumpStrip = report.filmstrips.find((strip) => strip.step === 'jump');
+  const jumpFrame = jumpStrip.frames.find((frame) => frame.index === jumpFinding.frame);
+  const jumpBox = jumpFrame.geometry.elements.find((element) => element.selector === jumpFinding.selector).rect;
+  const jumpImage = await inspectEvidenceImage(path.join(scratch, jumpFinding.evidence), jumpBox);
+  assert.ok(jumpImage.width > 0 && jumpImage.height > 0, 'the jump crop decodes to a non-empty image');
+  assert.ok(jumpImage.opaquePixels > 0, 'the jump crop contains visible image pixels');
+  assert.ok(jumpImage.redPixels > 0 && jumpImage.redAtExpectedTop, 'the crop contains the red frame aligned to the jump box');
   const clean = findings.filter((f) => f.check === 'filmstrip' && f.step === 'clean-initial');
-  assert.equal(clean.length, 5);
+  assert.equal(clean.length, 7);
   assert.ok(clean.every((f) => f.pass), 'the clean recorded state passes every detector');
   assert.ok(!findings.some((f) => f.step === 'coordinated' && f.detector === 'container-content-drift' && !f.pass), 'coordinated parent-child motion is not drift');
   assert.ok(findings.some((f) => f.step === 'accordion-reflow' && f.detector === 'container-content-drift' && f.pass),
@@ -230,7 +467,9 @@ test('opt-in run emits a standalone complete packet and records real defects and
     assert.ok(strip.frames.length > 0);
     assert.deepEqual(strip.frames.map((frame) => frame.index), [...strip.frames.map((frame) => frame.index)].sort((a, b) => a - b));
     assert.ok(strip.contactSheet && fs.existsSync(path.join(scratch, strip.contactSheet)), 'contact sheet exists');
-    assert.ok(strip.frames.every((frame) => frame.image && fs.existsSync(path.join(scratch, frame.image))), 'all ordered frame images exist');
+    assert.ok(strip.frames.every((frame) => frame.geometry), 'every ordered frame keeps geometry');
+    assert.ok(strip.frames.filter((frame) => frame.imageRequired).every((frame) => frame.image && fs.existsSync(path.join(scratch, frame.image))),
+      'finding-adjacent frame images exist');
     assert.equal(strip.packetComplete, true);
   }
   assert.deepEqual(report.evidence.dropped, { evidence: 0, moments: 0, bytes: 0, filmstripFrames: 0, contactSheets: 0 });
