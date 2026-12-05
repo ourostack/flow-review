@@ -2,7 +2,7 @@
 // validated by the JSON Schema `flow-review/0` (`flow-review schema flow`).
 
 export type CheckName =
-  | "axe" | "keyboard" | "focusVisible" | "contrast" | "targetSize" | "overflow" | "deadSpace" | "repetition"
+  | "axe" | "keyboard" | "focusVisible" | "contrast" | "targetSize" | "paneSeparator" | "overflow" | "deadSpace" | "repetition"
   | "cls" | "jank" | "designSystem" | "proofNotice" | "states" | "errors"
   | "duoOverlap" | "duoReducedMotion" | "duoBytes" | "celebrationCap" | "quietMode" | "unusedRoute"
   | "exit" | "jsonShape" | "fields" | "stdoutRules" | "stderrRules" | "status" | "text" | "maxMs" | "maxBytes" | "readOnly" | "listed" | "known" | "step"
@@ -272,7 +272,7 @@ export interface Finding {
 /** Options every check takes: the flow's `checks` config shape. */
 export type CheckOptions = ChecksConfig & { include?: string; within?: string; max?: number; since?: number; windows?: [number, number][]; state?: string; region?: string };
 type PageLike = import("playwright").Page;
-export declare const checks: { [K in "axe" | "contrast" | "targetSize" | "overflow" | "deadSpace" | "repetition" | "designSystem" | "proofNotice" | "states" | "cls" | "jank" | "keyboard" | "focusVisible" | "duoOverlap" | "duoReducedMotion" | "duoBytes"]: (page: PageLike, opts?: CheckOptions) => Promise<Finding[]> };
+export declare const checks: { [K in "axe" | "contrast" | "targetSize" | "paneSeparator" | "overflow" | "deadSpace" | "repetition" | "designSystem" | "proofNotice" | "states" | "cls" | "jank" | "keyboard" | "focusVisible" | "duoOverlap" | "duoReducedMotion" | "duoBytes"]: (page: PageLike, opts?: CheckOptions) => Promise<Finding[]> };
 /** Throws, listing every failing finding, when any finding failed. */
 export declare function expectNoFindings(findings: Finding[], message?: string): void;
 export declare function traverse(page: PageLike, opts?: CheckOptions): Promise<Finding[]>;

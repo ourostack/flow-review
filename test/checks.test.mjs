@@ -626,3 +626,13 @@ test('axe: region leaves out open popup layers and portal roots, and still holds
   assert.ok(!failing(await checks.axe(own, { popupLayers: ['[data-my-layer]'] })).some((x) => /^region/.test(x.measured)), 'a configured layer');
   await own.context().close();
 });
+
+test('paneSeparator: panes that touch need a focusable separator on the shared edge', async () => {
+  const row = (mid) => `<div style="display:flex;height:400px"><main style="width:500px">Main</main>${mid}<aside style="width:300px">Agent</aside></div>`;
+  const sep = (attrs) => `<div role="separator" aria-orientation="vertical" ${attrs} style="width:8px"></div>`;
+  const [f] = await both('paneSeparator', row(sep('tabindex="0"')), row(''));
+  assert.equal(f.measured, 'no separator');
+  const bad = await pageWith(row(sep('')));
+  assert.equal(failing(await checks.paneSeparator(bad))[0].measured, 'separator is not focusable');
+  await bad.context().close();
+});
