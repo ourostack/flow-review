@@ -456,6 +456,15 @@
         "sections": {
           "type": "string"
         },
+        "paneSeparator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "panes": {
+              "type": "string"
+            }
+          }
+        },
         "focusGuards": {
           "type": "array",
           "items": {
@@ -621,6 +630,7 @@
         "focusVisible",
         "contrast",
         "targetSize",
+        "paneSeparator",
         "overflow",
         "deadSpace",
         "repetition",

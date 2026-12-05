@@ -636,3 +636,20 @@ test('paneSeparator: panes that touch need a focusable separator on the shared e
   assert.equal(failing(await checks.paneSeparator(bad))[0].measured, 'separator is not focusable');
   await bad.context().close();
 });
+
+test('paneSeparator: a focusable handle is not shadowed by an unfocusable one, and the overlap is the shared span', async () => {
+  const sep = (attrs) => `<div role="separator" aria-orientation="vertical" ${attrs} style="width:4px"></div>`;
+  const both2 = await pageWith(`<div style="display:flex;height:400px"><main style="width:500px">Main</main>${sep('')}${sep('tabindex="0"')}<aside style="width:300px">Agent</aside></div>`);
+  assert.deepEqual(failing(await checks.paneSeparator(both2)), [], 'an unfocusable separator beside a focusable one passes');
+  await both2.context().close();
+  // The aside is short: a tall separator beside the main pane covers the main's edge, not the shared span, so it is not the handle.
+  const short = await pageWith(`<div style="display:flex;align-items:flex-start;height:600px"><main style="width:500px;height:600px">Main</main><div role="separator" tabindex="0" style="width:8px;height:200px;margin-top:350px"></div><aside style="width:300px;height:300px">Agent</aside></div>`);
+  assert.equal(failing(await checks.paneSeparator(short)).length, 1, 'a handle below the shared span does not count');
+  await short.context().close();
+});
+
+test('paneSeparator: a flow turns it on with checks.paneSeparator', async () => {
+  const { validate } = await import('../lib/schema.mjs');
+  const flow = { name: 'f', surface: 'web', app: { url: 'http://127.0.0.1:1/' }, steps: [{ goto: '/' }], checks: { paneSeparator: { panes: '[data-pane]' }, only: ['paneSeparator'] } };
+  assert.deepEqual(validate('flow', flow), []);
+});

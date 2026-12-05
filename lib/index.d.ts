@@ -155,6 +155,10 @@ export interface ChecksConfig {
   duo?: { art?: string; quiet?: string; celebrate?: string; assets?: string; quietSteps?: UiStep[]; watchMs?: number };
   /** The Moment each state should hold; {kind} becomes the state's kind (default [data-moment="{kind}"]). */
   moments?: { marker?: string };
+  /** Turns paneSeparator on in a flow; `panes` selects the panes (default: landmarks and `[data-pane]`). */
+  paneSeparator?: { panes?: string };
+  /** Panes for `checks.paneSeparator(page, { panes })` when called directly. */
+  panes?: string;
   /** Sections for deadSpace (default: `main section[id], [data-section]`, outermost only). */
   sections?: string;
   /** Selectors of focus guards beyond the known ones (Base UI, Floating UI, Radix, data-focus-guard), left out of axe. */
