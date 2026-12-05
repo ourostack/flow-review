@@ -73,3 +73,28 @@ node lib/frame-checks.mjs <frames-dir> <x,y,width,height> [--min-run n] [--fps n
 
 Run it on the frames of each journey step that switches a view, with `--fps` the rate the frames were taken at (60 by default), and the pane's rectangle read from the DOM when the
 step starts. It takes milliseconds per recording.
+
+## Checks on an in-page sampler
+
+`startSampler(page, { region, skeleton })` records, once per frame after paint, `{ t, skel, anim, text }`: `t` in ms, `skel` the skeleton rows in `region` (default the body), `anim` the running animations as `"property:ms"` strings. `await sampler.stop()` returns the samples. The checks read them with no pictures and return `Finding`s (a passing entry when nothing fails):
+
+| Check | Fails when | Default |
+|---|---|---|
+| `skeletonDwell(samples, { maxMs })` | skeleton rows stay on screen longer than `maxMs` | 400 ms |
+| `motionSpan(samples, { maxMs, reducedMotion })` | an animation runs without a pause longer than `maxMs`; with `reducedMotion` the limit is 100 ms, so a looping pulse or spinner fails | 400 ms (100 ms reduced) |
+| `settleTime(samples, { budgetMs })` | the page is still showing a skeleton or animating at the last sample ("never settled"), or settled after `budgetMs`; use it on boot | 2000 ms |
+| `stalls(samples, { maxMs })` | two samples are more than `maxMs` apart, so the main thread was blocked (a freeze, the web side of a beach ball) | 250 ms |
+
+A run's length includes its last frame, so one stalled frame reads as one frame, not 0 ms.
+
+```js
+import { startSampler, sampleChecks } from '@ourostack/flow-review';
+const sampler = await startSampler(page, { region: '[data-chat-view]' });
+await page.getByRole('radio', { name: 'Chat' }).click();
+await page.waitForTimeout(1500);
+const findings = sampleChecks(await sampler.stop(), { reducedMotion: false });
+```
+
+`sampleChecks` runs all four; pass `{ skeletonDwell: { maxMs }, motionSpan: {...}, settleTime: {...}, stalls: {...} }` to tune them.
+
+The native beach ball and window buttons during boot need a native timing check; `settleTime` and `stalls` cover the page's own share.
