@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sampling fixture</title>
+<style>.skeleton{height:20px;background:#ddd;margin:8px 0}</style></head>
+<body><main><h1>Inbox</h1><button id="fast">Open fast</button> <button id="slow">Open slow</button><div id="out"></div></main>
+<script>
+// "/?boot" shows a skeleton for 700 ms from the page's first frame.
+if (location.search === '?boot') {
+  const out = document.getElementById('out');
+  out.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+  setTimeout(() => { out.textContent = 'booted'; }, 700);
+}
+// Made-up page: "Open slow" holds a skeleton for 1.2 s, "Open fast" for 100 ms.
+for (const [id, ms] of [['fast', 100], ['slow', 1200]]) document.getElementById(id).onclick = () => {
+  const out = document.getElementById('out');
+  out.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+  setTimeout(() => { out.textContent = id + ' messages loaded'; }, ms);
+};
+</script></body></html>

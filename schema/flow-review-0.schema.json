@@ -456,6 +456,18 @@
         "sections": {
           "type": "string"
         },
+        "sampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": { "type": "string" },
+            "skeleton": { "type": "string" },
+            "skeletonDwell": { "type": "object", "additionalProperties": { "type": "number" } },
+            "motionSpan": { "type": "object", "additionalProperties": { "type": "number" } },
+            "settleTime": { "type": "object", "additionalProperties": { "type": "number" } },
+            "stalls": { "type": "object", "additionalProperties": { "type": "number" } }
+          }
+        },
         "paneSeparator": {
           "type": "object",
           "additionalProperties": false,
@@ -631,6 +643,7 @@
         "contrast",
         "targetSize",
         "paneSeparator",
+        "sampling",
         "overflow",
         "deadSpace",
         "repetition",

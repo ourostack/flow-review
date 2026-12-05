@@ -97,4 +97,8 @@ const findings = sampleChecks(await sampler.stop(), { reducedMotion: false });
 
 `sampleChecks` runs all four; pass `{ skeletonDwell: { maxMs }, motionSpan: {...}, settleTime: {...}, stalls: {...} }` to tune them.
 
+### In a flow
+
+`"checks": { "sampling": {} }` samples every frame of every step, waiting included, and emits the four checks per step as findings (`step` set, so each lands on the step that stalled). Tune with `"sampling": { "region": "[data-chat-view]", "skeleton": "...", "skeletonDwell": { "maxMs": 400 }, "motionSpan": {...}, "settleTime": {...}, "stalls": {...} }`. It is off unless `sampling` is configured; `--only` and `--skip` accept `sampling`. A step with a `reducedMotion` cell uses the reduced limit.
+
 The native beach ball and window buttons during boot need a native timing check; `settleTime` and `stalls` cover the page's own share.
