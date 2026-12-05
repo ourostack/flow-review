@@ -131,16 +131,48 @@ test('layout shift: WebKit samples positions and agrees with Chromium\'s layout-
 });
 
 test('long tasks: WebKit times the main thread with a timer and finds what Chromium\'s longtask entries find', { skip, timeout: 120_000 }, async () => {
-  const html = `<!doctype html><html lang="en"><head><title>Long task</title></head><body><main><p>Words.</p></main><script>setTimeout(() => { const until = performance.now() + 320; let n = 0; while (performance.now() < until) n++; window.done = n; }, 300);</script></body></html>`;
-  for (const engine of ENGINES) {
-    const page = await pageOn(engine, html);
-    await page.waitForFunction(() => window.done !== undefined);
-    await page.waitForTimeout(200);
-    const list = await checks.jank(page, { since: 0 });
+  const html = `<!doctype html><html lang="en"><head><title>Long task</title></head><body><main><p>Words.</p></main><script>
+    window.runTasks = (extra) => {
+      const task = () => { const until = performance.now() + 320; let n = 0; while (performance.now() < until) n++; window.done = n; };
+      setTimeout(() => { task(); if (extra) { window.done = undefined; setTimeout(task, 50); } }, 50);
+    };
+  </script></body></html>`;
+  const startup = `window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
+    window.startupStart = performance.now();
+    const until = window.startupStart + 280; while (performance.now() < until) {} window.startupDone = true;
+  }, 0));`;
+  const oneLongTask = (engine, list) => {
     const long = list.filter((f) => !f.pass && /long task/.test(f.label));
     assert.equal(long.length, 1, `${engine}: one long task: ${JSON.stringify(list)}`);
     assert.ok(long[0].measured >= 300 && long[0].measured <= 400, `${engine}: about 320 ms (${long[0].measured})`);
-    await page.context().close();
+  };
+  for (const engine of ENGINES) {
+    for (const extra of [false, true]) {
+      const page = await pageOn(engine, html, { init: [startup] });
+      await page.waitForFunction(() => window.startupDone);
+      // Settle startup before the page starts its work; leave a timer beat after the mark for WebKit's fallback.
+      const since = await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return performance.now();
+      });
+      await page.evaluate((value) => window.runTasks(value), extra);
+      await page.waitForFunction(() => window.done !== undefined);
+      await page.waitForTimeout(200);
+      const list = await checks.jank(page, { since });
+      if (engine === 'chromium') {
+        const startupObserved = await page.evaluate(() => window.__fr.longTasks.some((t) => t.t <= window.startupStart && t.t + t.d >= window.startupStart + 279));
+        assert.ok(startupObserved, 'Chromium observed the injected startup task');
+      }
+      if (extra) {
+        assert.equal(list.filter((f) => !f.pass && /long task/.test(f.label)).length, 2, `${engine}: both page tasks: ${JSON.stringify(list)}`);
+        assert.throws(() => oneLongTask(engine, list), /one long task/);
+      } else {
+        oneLongTask(engine, list);
+      }
+      await page.context().close();
+    }
   }
 });
 
