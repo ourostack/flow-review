@@ -1,6 +1,6 @@
 name: Auto-revert red main
 
-# Re-runs the failed jobs of a red main run once, then reverts the pull request that keeps main red after 60 minutes, with this
+# Re-runs the failed jobs of a red main run once, then reports the pull request that keeps main red, with this
 # repository's own GITHUB_TOKEN (the central cron's PAT cannot write here). Rule and guards: ourostack/.github tools/red-main/README.md.
 on:
   schedule:
@@ -16,6 +16,8 @@ permissions:
   pull-requests: write
   actions: write
   checks: read
+  # The shared job asks for issues: write, for its report issue (ourostack/.github#578); granting less fails every run at startup.
+  issues: write
 
 jobs:
   auto-revert:
