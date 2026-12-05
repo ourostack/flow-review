@@ -76,19 +76,25 @@ step starts. It takes milliseconds per recording.
 
 ## Checks on an in-page sampler
 
-`lib/sample-checks.mjs` reads the per-frame samples an in-page `requestAnimationFrame` sampler records during a journey step (no pictures):
-`{ t, skel, anim, text, r }` with `t` in ms, `skel` the skeleton rows on screen, and `anim` the running animations as `"property:ms"` strings. Each check takes the samples and returns findings; an empty list passes.
+`startSampler(page, { region, skeleton })` records, once per frame after paint, `{ t, skel, anim, text }`: `t` in ms, `skel` the skeleton rows in `region` (default the body), `anim` the running animations as `"property:ms"` strings. `await sampler.stop()` returns the samples. The checks read them with no pictures and return `Finding`s (a passing entry when nothing fails):
 
 | Check | Fails when | Default |
 |---|---|---|
 | `skeletonDwell(samples, { maxMs })` | skeleton rows stay on screen longer than `maxMs` | 400 ms |
-| `motionSpan(samples, { maxMs })` | an animation runs without a pause longer than `maxMs`; under reduced motion this is a looping pulse or spinner | 400 ms |
-| `settleTime(samples, { budgetMs })` | the page is still showing a skeleton or animating after `budgetMs`; use it on boot | 2000 ms |
+| `motionSpan(samples, { maxMs, reducedMotion })` | an animation runs without a pause longer than `maxMs`; with `reducedMotion` the limit is 100 ms, so a looping pulse or spinner fails | 400 ms (100 ms reduced) |
+| `settleTime(samples, { budgetMs })` | the page is still showing a skeleton or animating at the last sample ("never settled"), or settled after `budgetMs`; use it on boot | 2000 ms |
 | `stalls(samples, { maxMs })` | two samples are more than `maxMs` apart, so the main thread was blocked (a freeze, the web side of a beach ball) | 250 ms |
 
+A run's length includes its last frame, so one stalled frame reads as one frame, not 0 ms.
+
 ```js
-import { skeletonDwell, motionSpan, settleTime, stalls } from 'flow-review/lib/sample-checks.mjs';
-const findings = [...skeletonDwell(samples), ...motionSpan(samples), ...stalls(samples)];
+import { startSampler, sampleChecks } from '@ourostack/flow-review';
+const sampler = await startSampler(page, { region: '[data-chat-view]' });
+await page.getByRole('radio', { name: 'Chat' }).click();
+await page.waitForTimeout(1500);
+const findings = sampleChecks(await sampler.stop(), { reducedMotion: false });
 ```
+
+`sampleChecks` runs all four; pass `{ skeletonDwell: { maxMs }, motionSpan: {...}, settleTime: {...}, stalls: {...} }` to tune them.
 
 The native beach ball and window buttons during boot need a native timing check; `settleTime` and `stalls` cover the page's own share.

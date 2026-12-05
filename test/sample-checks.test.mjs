@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { skeletonDwell, motionSpan, settleTime, stalls } from '../lib/sample-checks.mjs';
+import { skeletonDwell, motionSpan, settleTime, stalls, sampleChecks, startSampler } from '../lib/sample-checks.mjs';
 
 const at = (t, skel = 0, anim = []) => ({ t, skel, anim, text: 10, r: {} });
 const run = (from, to, step, make) => { const a = []; for (let t = from; t <= to; t += step) a.push(make(t)); return a; };
@@ -10,23 +10,65 @@ test('skeletonDwell: a skeleton shown 850 ms fails, one shown 80 ms passes', () 
   const [f] = skeletonDwell(slow);
   assert.ok(f.ms > 800 && f.rows === 6);
   const quick = [...run(0, 100, 16, (t) => at(t)), ...run(112, 192, 16, (t) => at(t, 3)), ...run(208, 400, 16, (t) => at(t))];
-  assert.deepEqual(skeletonDwell(quick), []);
+  assert.ok(skeletonDwell(quick).every((f) => f.pass));
 });
 
 test('motionSpan: a loop that never pauses fails, a 200 ms fade passes', () => {
   const loop = run(0, 3000, 16, (t) => at(t, 0, ['opacity:1600']));
   assert.equal(motionSpan(loop)[0].animations[0], 'opacity:1600');
   const fade = [...run(0, 200, 16, (t) => at(t, 0, ['opacity:150'])), ...run(216, 1000, 16, (t) => at(t))];
-  assert.deepEqual(motionSpan(fade), []);
+  assert.ok(motionSpan(fade).every((f) => f.pass));
 });
 
 test('settleTime: still loading past the budget fails', () => {
-  assert.equal(settleTime(run(0, 4000, 16, (t) => at(t, t < 3500 ? 4 : 0)))[0].ms > 3000, true);
-  assert.deepEqual(settleTime(run(0, 4000, 16, (t) => at(t, t < 500 ? 4 : 0))), []);
+  const late = settleTime(run(0, 4000, 16, (t) => at(t, t < 3500 ? 4 : 0)))[0];
+  assert.ok(!late.pass && late.ms > 3000);
+  assert.ok(settleTime(run(0, 4000, 16, (t) => at(t, t < 500 ? 4 : 0)))[0].pass);
+});
+
+test('settleTime: a page still loading at the last sample fails even inside the budget', () => {
+  const [f] = settleTime(run(0, 1000, 16, (t) => at(t, 4)));
+  assert.equal(f.pass, false);
+  assert.equal(f.measured, 'never settled');
 });
 
 test('stalls: a 600 ms gap between samples is a frozen main thread', () => {
   const s = [at(0), at(16), at(32), at(632), at(648)];
   assert.deepEqual(stalls(s).map((f) => f.ms), [600]);
-  assert.deepEqual(stalls(run(0, 500, 16, (t) => at(t))), []);
+  assert.ok(stalls(run(0, 500, 16, (t) => at(t))).every((f) => f.pass));
+});
+
+test('a one-frame run reads as one frame, not 0 ms', () => {
+  const s = [at(0), at(16, 5), at(32), at(48)];
+  assert.equal(skeletonDwell(s, { maxMs: 0 })[0].ms, 16);
+  const last = [at(0), at(16), at(32, 5)];
+  assert.equal(skeletonDwell(last, { maxMs: 0 })[0].ms, 16);
+});
+
+test('motionSpan: reduced motion uses a 100 ms limit, so a 250 ms fade fails only there', () => {
+  const fade = [...run(0, 240, 16, (t) => at(t, 0, ['opacity:250'])), ...run(256, 600, 16, (t) => at(t))];
+  assert.ok(motionSpan(fade).every((f) => f.pass));
+  assert.equal(motionSpan(fade, { reducedMotion: true })[0].pass, false);
+});
+
+test('findings follow the Finding shape and sampleChecks runs all four', () => {
+  const s = [...run(0, 400, 16, (t) => at(t)), ...run(416, 1266, 16, (t) => at(t, 6)), ...run(1282, 1400, 16, (t) => at(t))];
+  const out = sampleChecks(s);
+  assert.deepEqual([...new Set(out.map((f) => f.check))], ['skeletonDwell', 'motionSpan', 'settleTime', 'stalls']);
+  const bad = out.find((f) => !f.pass);
+  assert.ok(bad.check === 'skeletonDwell' && bad.threshold && bad.label && bad.fix && typeof bad.measured === 'number');
+});
+
+test('startSampler records frames in a page and stop() returns them', async () => {
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch().catch(() => null);
+  if (!browser) return;
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div id=a>hello</div><div class=skeleton></div>');
+    const sampler = await startSampler(page);
+    await page.waitForTimeout(200);
+    const samples = await sampler.stop();
+    assert.ok(samples.length > 3 && samples[0].skel === 1 && samples[0].text > 0);
+  } finally { await browser.close(); }
 });

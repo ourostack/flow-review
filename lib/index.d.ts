@@ -3,6 +3,7 @@
 
 export type CheckName =
   | "axe" | "keyboard" | "focusVisible" | "contrast" | "targetSize" | "paneSeparator" | "overflow" | "deadSpace" | "repetition"
+  | "skeletonDwell" | "motionSpan" | "settleTime" | "stalls"
   | "cls" | "jank" | "designSystem" | "proofNotice" | "states" | "errors"
   | "duoOverlap" | "duoReducedMotion" | "duoBytes" | "celebrationCap" | "quietMode" | "unusedRoute"
   | "exit" | "jsonShape" | "fields" | "stdoutRules" | "stderrRules" | "status" | "text" | "maxMs" | "maxBytes" | "readOnly" | "listed" | "known" | "step"
@@ -507,3 +508,13 @@ export declare function spin(iterations: number): number;
 export declare function timeSpin(iterations: number, samples?: number): number;
 export declare function calibrationBaseline(targetMs?: number, samples?: number): { iterations: number; ms: number };
 export declare function factorOf(ms: number, baseMs: number): number;
+
+/** One frame of an in-page sampler: when (ms), skeleton rows, running animations ("property:ms") and text length. */
+export interface Sample { t: number; skel: number; anim: string[]; text?: number; r?: unknown }
+export interface SampleCheckOptions { reducedMotion?: boolean; skeletonDwell?: { maxMs?: number }; motionSpan?: { maxMs?: number }; settleTime?: { budgetMs?: number }; stalls?: { maxMs?: number } }
+export declare function skeletonDwell(samples: Sample[], opts?: { maxMs?: number }): Finding[];
+export declare function motionSpan(samples: Sample[], opts?: { maxMs?: number; reducedMotion?: boolean }): Finding[];
+export declare function settleTime(samples: Sample[], opts?: { budgetMs?: number }): Finding[];
+export declare function stalls(samples: Sample[], opts?: { maxMs?: number }): Finding[];
+export declare function sampleChecks(samples: Sample[], opts?: SampleCheckOptions): Finding[];
+export declare function startSampler(page: PageLike, opts?: { region?: string; skeleton?: string }): Promise<{ stop(): Promise<Sample[]> }>;
