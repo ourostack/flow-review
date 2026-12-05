@@ -157,8 +157,6 @@ export interface ChecksConfig {
   moments?: { marker?: string };
   /** Turns paneSeparator on in a flow; `panes` selects the panes (default: landmarks and `[data-pane]`). */
   paneSeparator?: { panes?: string };
-  /** Panes for `checks.paneSeparator(page, { panes })` when called directly. */
-  panes?: string;
   /** Sections for deadSpace (default: `main section[id], [data-section]`, outermost only). */
   sections?: string;
   /** Selectors of focus guards beyond the known ones (Base UI, Floating UI, Radix, data-focus-guard), left out of axe. */
@@ -274,7 +272,7 @@ export interface Finding {
 }
 
 /** Options every check takes: the flow's `checks` config shape. */
-export type CheckOptions = ChecksConfig & { include?: string; within?: string; max?: number; since?: number; windows?: [number, number][]; state?: string; region?: string };
+export type CheckOptions = ChecksConfig & { panes?: string; include?: string; within?: string; max?: number; since?: number; windows?: [number, number][]; state?: string; region?: string };
 type PageLike = import("playwright").Page;
 export declare const checks: { [K in "axe" | "contrast" | "targetSize" | "paneSeparator" | "overflow" | "deadSpace" | "repetition" | "designSystem" | "proofNotice" | "states" | "cls" | "jank" | "keyboard" | "focusVisible" | "duoOverlap" | "duoReducedMotion" | "duoBytes"]: (page: PageLike, opts?: CheckOptions) => Promise<Finding[]> };
 /** Throws, listing every failing finding, when any finding failed. */
