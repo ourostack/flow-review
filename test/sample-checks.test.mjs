@@ -94,3 +94,18 @@ test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a
     assert.deepEqual(await sampler.stop(), []);
   } finally { await browser.close(); }
 });
+
+test('startSampler({ boot }) samples the page a navigation loads', async () => {
+  const { chromium } = await import('playwright');
+  const browser = await launchBrowser(chromium).catch(() => null);
+  if (!browser) return;
+  try {
+    const page = await browser.newPage();
+    const sampler = await startSampler(page, { boot: true });
+    await page.goto('data:text/html,<div class=skeleton>loading</div>');
+    await page.waitForTimeout(300);
+    const samples = await sampler.stop();
+    assert.ok(samples.length > 3, `got ${samples.length} samples`);
+    assert.equal(samples[0].skel, 1);
+  } finally { await browser.close(); }
+});
