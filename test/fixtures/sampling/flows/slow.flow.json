@@ -1,0 +1,12 @@
+{
+  "schema": "flow-review/0",
+  "name": "Sampling fixture: slow",
+  "surface": "web",
+  "app": { "start": "node test/fixtures/serve.mjs 5306 test/fixtures/sampling", "url": "http://127.0.0.1:5306/" },
+  "matrix": { "viewports": ["800x600"], "themes": ["light"], "reducedMotion": [false] },
+  "steps": [
+    { "id": "open", "goto": "/" },
+    { "id": "load", "act": { "role": "button", "name": "Open slow", "verb": "click" }, "expect": { "text": "slow messages loaded" } }
+  ],
+  "checks": { "only": ["sampling"], "sampling": {} }
+}

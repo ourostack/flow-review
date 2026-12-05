@@ -2,7 +2,7 @@
 // validated by the JSON Schema `flow-review/0` (`flow-review schema flow`).
 
 export type CheckName =
-  | "axe" | "keyboard" | "focusVisible" | "contrast" | "targetSize" | "paneSeparator" | "overflow" | "deadSpace" | "repetition"
+  | "axe" | "keyboard" | "focusVisible" | "contrast" | "targetSize" | "paneSeparator" | "sampling" | "overflow" | "deadSpace" | "repetition"
   | "skeletonDwell" | "motionSpan" | "settleTime" | "stalls"
   | "cls" | "jank" | "designSystem" | "proofNotice" | "states" | "errors"
   | "duoOverlap" | "duoReducedMotion" | "duoBytes" | "celebrationCap" | "quietMode" | "unusedRoute"
@@ -158,6 +158,8 @@ export interface ChecksConfig {
   moments?: { marker?: string };
   /** Turns paneSeparator on in a flow; `panes` selects the panes (default: landmarks and `[data-pane]`). */
   paneSeparator?: { panes?: string };
+  /** Samples every frame of each step and checks skeleton dwell, motion length, settling and stalls; `region` and `skeleton` are selectors, the rest are per-check limits. */
+  sampling?: { region?: string; skeleton?: string; skeletonDwell?: { maxMs?: number }; motionSpan?: { maxMs?: number }; settleTime?: { budgetMs?: number }; stalls?: { maxMs?: number } };
   /** Sections for deadSpace (default: `main section[id], [data-section]`, outermost only). */
   sections?: string;
   /** Selectors of focus guards beyond the known ones (Base UI, Floating UI, Radix, data-focus-guard), left out of axe. */
