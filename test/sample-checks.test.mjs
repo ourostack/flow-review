@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { launchBrowser } from '../lib/browser.mjs';
 import { skeletonDwell, motionSpan, settleTime, stalls, sampleChecks, startSampler } from '../lib/sample-checks.mjs';
 
 const at = (t, skel = 0, anim = []) => ({ t, skel, anim, text: 10, r: {} });
@@ -61,7 +62,7 @@ test('findings follow the Finding shape and sampleChecks runs all four', () => {
 
 test('startSampler records frames in a page and stop() returns them', async () => {
   const { chromium } = await import('playwright');
-  const browser = await chromium.launch().catch(() => null);
+  const browser = await launchBrowser(chromium).catch(() => null);
   if (!browser) return;
   try {
     const page = await browser.newPage();
@@ -70,5 +71,26 @@ test('startSampler records frames in a page and stop() returns them', async () =
     await page.waitForTimeout(200);
     const samples = await sampler.stop();
     assert.ok(samples.length > 3 && samples[0].skel === 1 && samples[0].text > 0);
+  } finally { await browser.close(); }
+});
+
+test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a second start keeps one loop', async () => {
+  const { chromium } = await import('playwright');
+  const browser = await launchBrowser(chromium).catch(() => null);
+  if (!browser) return;
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<style>@keyframes p{from{opacity:.4}to{opacity:1}}#a{animation:p 1.6s infinite}</style><div id=a>hi</div>');
+    await startSampler(page);
+    const sampler = await startSampler(page);
+    await page.waitForTimeout(500);
+    const samples = await sampler.stop();
+    const gaps = samples.slice(1).filter((s, i) => s.t - samples[i].t < 3).length;
+    assert.equal(gaps, 0, 'one sampling loop, not two');
+    assert.ok(samples.some((s) => s.anim.some((x) => x.endsWith(':loop'))));
+    const out = motionSpan(samples, { reducedMotion: true });
+    assert.ok(out.some((f) => !f.pass), 'a looping animation fails under reduced motion');
+    await page.goto('about:blank');
+    assert.deepEqual(await sampler.stop(), []);
   } finally { await browser.close(); }
 });
