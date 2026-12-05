@@ -73,3 +73,22 @@ node lib/frame-checks.mjs <frames-dir> <x,y,width,height> [--min-run n] [--fps n
 
 Run it on the frames of each journey step that switches a view, with `--fps` the rate the frames were taken at (60 by default), and the pane's rectangle read from the DOM when the
 step starts. It takes milliseconds per recording.
+
+## Checks on an in-page sampler
+
+`lib/sample-checks.mjs` reads the per-frame samples an in-page `requestAnimationFrame` sampler records during a journey step (no pictures):
+`{ t, skel, anim, text, r }` with `t` in ms, `skel` the skeleton rows on screen, and `anim` the running animations as `"property:ms"` strings. Each check takes the samples and returns findings; an empty list passes.
+
+| Check | Fails when | Default |
+|---|---|---|
+| `skeletonDwell(samples, { maxMs })` | skeleton rows stay on screen longer than `maxMs` | 400 ms |
+| `motionSpan(samples, { maxMs })` | an animation runs without a pause longer than `maxMs`; under reduced motion this is a looping pulse or spinner | 400 ms |
+| `settleTime(samples, { budgetMs })` | the page is still showing a skeleton or animating after `budgetMs`; use it on boot | 2000 ms |
+| `stalls(samples, { maxMs })` | two samples are more than `maxMs` apart, so the main thread was blocked (a freeze, the web side of a beach ball) | 250 ms |
+
+```js
+import { skeletonDwell, motionSpan, settleTime, stalls } from 'flow-review/lib/sample-checks.mjs';
+const findings = [...skeletonDwell(samples), ...motionSpan(samples), ...stalls(samples)];
+```
+
+The native beach ball and window buttons during boot need a native timing check; `settleTime` and `stalls` cover the page's own share.
