@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scroll block fixture</title>
+<style>body{margin:0}.pad{height:1500px}#tall{height:1400px;background:#eee}#state{position:fixed;right:0;top:0;background:#fff}</style>
+<div id="state">scrolling</div>
+<div class="pad">above</div>
+<div id="tall" role="region" aria-label="Tall box">A box taller than the view</div>
+<div class="pad">below</div>
+<script>
+  const tall = document.getElementById('tall');
+  const state = document.getElementById('state');
+  const read = () => {
+    const r = tall.getBoundingClientRect();
+    state.textContent = Math.abs(r.top) < 2 ? 'top aligned' : Math.abs(r.bottom - innerHeight) < 2 ? 'bottom aligned' : 'elsewhere';
+  };
+  addEventListener('scroll', read);
+  read();
+</script>

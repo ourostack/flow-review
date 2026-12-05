@@ -1017,6 +1017,14 @@
               "$ref": "#/definitions/target",
               "description": "Scrolled into view; with wheel, where the pointer is when the wheel turns."
             },
+            "block": {
+              "description": "With target and no wheel: which edge of the viewport the target is aligned to.",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
             "wheel": {
               "description": "Real wheel input: px per notch (+ is down). The page's own wheel listeners run, and the jank check judges the frames.",
               "type": "number"
