@@ -66,7 +66,7 @@ export type UiStep = StepBase & (
   | { tabTraverse: true | { within?: string; max?: number } }
   | { setTheme: "light" | "dark" }
   | { resize: string }
-  | { scroll: { to: "top" | "bottom" } | { target: Target } | { wheel: number; times?: number; intervalMs?: number; target?: Target } }
+  | { scroll: { to: "top" | "bottom" } | { target: Target; block?: "start" | "center" | "end" } | { wheel: number; times?: number; intervalMs?: number; target?: Target } }
 );
 
 export interface AgentExpect {

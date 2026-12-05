@@ -1,0 +1,13 @@
+{
+  "schema": "flow-review/0",
+  "name": "Scroll block fixture",
+  "surface": "web",
+  "app": { "start": "node test/fixtures/serve.mjs 5307 test/fixtures/scroll-block", "url": "http://127.0.0.1:5307/" },
+  "matrix": { "viewports": ["800x600"], "themes": ["light"], "reducedMotion": [false] },
+  "steps": [
+    { "id": "open", "goto": "/" },
+    { "id": "top", "scroll": { "target": { "role": "region", "name": "Tall box" }, "block": "start" }, "expect": { "text": "top aligned" } },
+    { "id": "bottom", "scroll": { "target": { "role": "region", "name": "Tall box" }, "block": "end" }, "expect": { "text": "bottom aligned" } }
+  ],
+  "checks": { "only": ["step"] }
+}
