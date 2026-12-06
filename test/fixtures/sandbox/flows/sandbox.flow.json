@@ -2,7 +2,7 @@
   "schema": "flow-review/0",
   "name": "Sandbox fixture: sandboxed message body",
   "surface": "web",
-  "app": { "start": "node test/fixtures/serve.mjs 5308 test/fixtures/sandbox", "url": "http://127.0.0.1:5308/" },
+  "app": { "start": "node test/fixtures/serve.mjs 5321 test/fixtures/sandbox", "url": "http://127.0.0.1:5321/" },
   "matrix": { "viewports": ["800x600"], "themes": ["light"], "reducedMotion": [false] },
   "steps": [
     { "id": "sandboxed", "goto": "/" },
