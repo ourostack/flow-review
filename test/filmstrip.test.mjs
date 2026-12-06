@@ -527,7 +527,7 @@ test('a screenshot slower than the interval spaces the strip instead of leaving 
       return screenshot(options);
     };
     const slow = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'slow', action: () => { acting = true; return new Promise((resolve) => setTimeout(resolve, 500)); },
+      page, browser, outDir: incompleteScratch, step: 'slow', action: () => new Promise((resolve) => setTimeout(resolve, 500)),
       intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
     });
     assert.ok(slow.record.effectiveIntervalMs > 40, 'the interval follows what one capture costs');
