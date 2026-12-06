@@ -121,7 +121,8 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const screenshot = page.screenshot.bind(page);
     let calls = 0;
     page.screenshot = async (options) => {
-      if (++calls === 2) await new Promise((resolve) => setTimeout(resolve, 450));
+      // The second capture may be the calibration's warm re-time, so the third is slow too.
+      if (++calls === 2 || calls === 3) await new Promise((resolve) => setTimeout(resolve, 450));
       return screenshot(options);
     };
     const missed = await captureTransition({
