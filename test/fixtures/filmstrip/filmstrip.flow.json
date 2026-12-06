@@ -3,8 +3,8 @@
   "name": "Filmstrip fixture",
   "surface": "web",
   "app": {
-    "start": "node test/fixtures/serve.mjs 5298 test/fixtures/filmstrip/site",
-    "url": "http://127.0.0.1:5298/"
+    "start": "node test/fixtures/serve.mjs 5312 test/fixtures/filmstrip/site",
+    "url": "http://127.0.0.1:5312/"
   },
   "matrix": {
     "viewports": ["390x844"],
