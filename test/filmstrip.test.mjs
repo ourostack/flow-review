@@ -425,6 +425,7 @@ test('opt-in run emits a standalone complete packet and records real defects and
   const expected = [
     ['drift', 'container-content-drift'],
     ['spinner', 'persistent-spinner'],
+    ['join', 'persistent-spinner'],
     ['chrome', 'chrome-over-text'],
     ['flicker', 'content-flicker'],
     ['jump', 'post-settle-jump'],

@@ -26,6 +26,9 @@
     }
     #busy-indicator { display: none; position: fixed; right: 12px; bottom: 12px; width: 20px; height: 20px; border: 3px solid #bbb; border-top-color: #222; border-radius: 50%; }
     .test-spinner #busy-indicator { display: block; animation: rotate 500ms linear infinite; }
+    #join { display: none; }
+    .test-join #join { display: inline-block; }
+    .loading-dot { display: inline-block; width: 10px; height: 10px; border: 2px solid #bbb; border-top-color: #222; border-radius: 50%; animation: rotate 500ms linear infinite; }
     @keyframes rotate { to { transform: rotate(360deg); } }
     #delayed { margin-top: 8px; }
     button { margin: 8px 8px 8px 0; }
@@ -38,6 +41,8 @@
     <button id="drift" data-defect="drift">Separate content</button>
     <button id="coordinated" data-defect="coordinated">Move container and content</button>
     <button id="accordion" data-defect="accordion">Expand in-flow panel</button>
+    <button id="start-join" data-defect="join">Start join</button>
+    <button id="join"><span class="loading-dot"></span>Join</button>
     <button id="show-busy" data-defect="spinner">Show persistent spinner</button>
     <button id="cover-chrome" data-defect="chrome">Cover readable text</button>
     <button id="chrome-behind" data-defect="chrome-behind">Put chrome behind text</button>
