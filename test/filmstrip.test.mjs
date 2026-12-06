@@ -119,15 +119,16 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const originalCDPSession = context.newCDPSession;
     context.newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
     const screenshot = page.screenshot.bind(page);
-    let calls = 0;
+    let stalls = 0;
+    let acting = false;
     page.screenshot = async (options) => {
-      // The second capture may be the calibration's warm re-time, so the third is slow too.
-      if (++calls === 2 || calls === 3) await new Promise((resolve) => setTimeout(resolve, 450));
+      // Only the first capture after calibration, once the action has started, stalls.
+      if (acting && stalls++ === 0) await new Promise((resolve) => setTimeout(resolve, 180));
       return screenshot(options);
     };
     const missed = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'missed', action: () => new Promise((resolve) => setTimeout(resolve, 900)),
-      intervalMs: 40, observationMs: 900, maxWindowMs: 1500,
+      page, browser, outDir: incompleteScratch, step: 'missed', action: () => { acting = true; return new Promise((resolve) => setTimeout(resolve, 500)); },
+      intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
     });
     assert.ok(missed.record.missedIntervals > 0, JSON.stringify(missed.record.errors));
     assert.equal(missed.record.complete, false);
@@ -526,8 +527,8 @@ test('a screenshot slower than the interval spaces the strip instead of leaving 
       return screenshot(options);
     };
     const slow = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'slow', action: () => new Promise((resolve) => setTimeout(resolve, 900)),
-      intervalMs: 40, observationMs: 900, maxWindowMs: 1500,
+      page, browser, outDir: incompleteScratch, step: 'slow', action: () => { acting = true; return new Promise((resolve) => setTimeout(resolve, 500)); },
+      intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
     });
     assert.ok(slow.record.effectiveIntervalMs > 40, 'the interval follows what one capture costs');
     assert.equal(slow.record.missedIntervals, 0, JSON.stringify(slow.record.errors));
