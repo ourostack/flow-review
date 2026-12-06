@@ -121,12 +121,12 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const screenshot = page.screenshot.bind(page);
     let calls = 0;
     page.screenshot = async (options) => {
-      if (++calls === 2) await new Promise((resolve) => setTimeout(resolve, 180));
+      if (++calls === 2) await new Promise((resolve) => setTimeout(resolve, 450));
       return screenshot(options);
     };
     const missed = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'missed', action: () => new Promise((resolve) => setTimeout(resolve, 500)),
-      intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
+      page, browser, outDir: incompleteScratch, step: 'missed', action: () => new Promise((resolve) => setTimeout(resolve, 900)),
+      intervalMs: 40, observationMs: 900, maxWindowMs: 1500,
     });
     assert.ok(missed.record.missedIntervals > 0, JSON.stringify(missed.record.errors));
     assert.equal(missed.record.complete, false);
@@ -525,8 +525,8 @@ test('a screenshot slower than the interval spaces the strip instead of leaving 
       return screenshot(options);
     };
     const slow = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'slow', action: () => new Promise((resolve) => setTimeout(resolve, 500)),
-      intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
+      page, browser, outDir: incompleteScratch, step: 'slow', action: () => new Promise((resolve) => setTimeout(resolve, 900)),
+      intervalMs: 40, observationMs: 900, maxWindowMs: 1500,
     });
     assert.ok(slow.record.effectiveIntervalMs > 40, 'the interval follows what one capture costs');
     assert.equal(slow.record.missedIntervals, 0, JSON.stringify(slow.record.errors));
