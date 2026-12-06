@@ -443,6 +443,7 @@ test('opt-in run emits a standalone complete packet and records real defects and
   assert.ok(jumpImage.width > 0 && jumpImage.height > 0, 'the jump crop decodes to a non-empty image');
   assert.ok(jumpImage.opaquePixels > 0, 'the jump crop contains visible image pixels');
   assert.ok(jumpImage.redPixels > 0 && jumpImage.redAtExpectedTop, 'the crop contains the red frame aligned to the jump box');
+  assert.ok(findings.some((f) => f.step === 'live' && f.detector === 'persistent-spinner' && f.pass), 'a pulsing dot in a control is not a spinner');
   const clean = findings.filter((f) => f.check === 'filmstrip' && f.step === 'clean-initial');
   assert.equal(clean.length, 7);
   assert.ok(clean.every((f) => f.pass), 'the clean recorded state passes every detector');
