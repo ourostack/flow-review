@@ -229,7 +229,11 @@ test("an older caller's 16-byte buffer (ratio and period only) keeps cycling", {
   const worker = new Worker(duty, { workerData: { shared, ratio: ratio.buffer }, execArgv: [] });
   const done = new Promise((resolve) => worker.once('message', resolve));
   try {
+    // A whole cycle is a stop, a continue and the next stop. The first stop alone isn't one: a busy machine can hold the
+    // worker's thread between stopping the tree and checking the stop flag, so the flag set here ends it with no cycle.
     assert.ok(await until(() => stateOf(child.pid).startsWith('T')), 'the cycle stops the tree');
+    assert.ok(await until(() => !stateOf(child.pid).startsWith('T')), 'continues it');
+    assert.ok(await until(() => stateOf(child.pid).startsWith('T')), 'and stops it again');
   } finally {
     Atomics.store(s, 0, 1);
     const account = await done;
