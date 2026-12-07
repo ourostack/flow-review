@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, captureTransition, phaseForScreencastFrame, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, captureTransition, phaseForScreencastFrame, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -373,6 +373,86 @@ test('frame-rate geometry detects a one-frame off-grid resting edge and inputles
     'fractional geometry during a document animation is not treated as resting');
 });
 
+// When the screencast sends fewer frames than the page draws, the geometry sampled on the frames in between is still
+// judged; the finding names the nearest frame for what a person saw (#587).
+test('detectors judge geometry sampled between screencast frames', () => {
+  const element = (key, selector, kind, x, extra = {}) => ({
+    key, selector, label: selector, kind, visible: true, runningAnimations: 0, transformed: true,
+    rect: { x, y: 10, width: 40, height: 20 }, layoutRect: { x, y: 10, width: 40, height: 20 }, ...extra,
+  });
+  const geometry = ({ pill = 10, note = 100, noteVisible = true, inputSequence = 1 } = {}) => ({
+    documentId: 'doc', devicePixelRatio: 2, inputSequence, viewport: { width: 390, height: 844 }, animations: { running: 0 },
+    elements: [
+      element(1, '#pill', 'control', pill),
+      element(2, '#note', 'content', note, { visible: noteVisible }),
+    ],
+  });
+  const frame = (index, atMs, phase, g) => ({
+    index, window: 0, windowName: 'main', phase, screenshotAtMs: atMs, geometryAtMs: atMs,
+    captureMethod: 'cdp-screencast', image: `frame-${index}.png`, geometry: g,
+  });
+  const sample = (atMs, phase, g) => ({ window: 0, atMs, phase, geometry: g });
+  // The screencast sent three frames; the page drew a frame every 25 ms in between.
+  const strip = (between, { settleAt = 300, post = [] } = {}) => ({
+    observationWindowMs: 600,
+    errors: [],
+    complete: true,
+    frames: [frame(0, 0, 'transition', geometry()), frame(1, 200, 'transition', geometry()), ...post],
+    geometrySamples: between,
+    settleGeometry: [{ window: 0, atMs: settleAt, geometry: geometry() }],
+    endpoints: [{ window: 0, atMs: 600, geometry: geometry() }],
+  });
+  const result = (s, detector) => analyzeFilmstrip(s).find((finding) => finding.detector === detector);
+
+  const quiet = [25, 50, 75, 100, 125, 150, 175].map((t) => sample(t, 'transition', geometry()));
+  for (const detector of ['off-device-pixel-grid', 'inputless-subpixel-drift', 'content-flicker', 'post-settle-jump']) {
+    assert.equal(result(strip(quiet), detector).pass, true, `${detector}: quiet samples between frames are clean`);
+  }
+
+  const offGrid = quiet.map((s) => (s.atMs === 150 ? sample(150, 'transition', geometry({ pill: 10.25 })) : s));
+  const offGridFinding = result(strip(offGrid), 'off-device-pixel-grid');
+  assert.equal(offGridFinding.pass, false, 'a one-frame fractional edge between screencast frames is caught');
+  assert.equal(offGridFinding.frame, 1, 'the finding names the nearest frame');
+  assert.equal(offGridFinding.sampleAtMs, 150, 'and when the geometry was sampled');
+  assert.equal(result(strip(offGrid), 'inputless-subpixel-drift').pass, false, 'the same quarter-pixel move is inputless drift');
+
+  const flicker = quiet.map((s) => (s.atMs === 100 ? sample(100, 'transition', geometry({ noteVisible: false })) : s));
+  const flickerFinding = result(strip(flicker), 'content-flicker');
+  assert.equal(flickerFinding.pass, false, 'content hidden between screencast frames is a flicker');
+  assert.equal(flickerFinding.frame, 0, 'ties go to the earlier frame');
+  assert.equal(flickerFinding.sampleAtMs, 100);
+
+  // After the step settles the screencast sends one frame and then nothing; the note hops 44 px after it.
+  const post = [frame(2, 350, 'post-settle', geometry())];
+  const hop = [...quiet, sample(400, 'post-settle', geometry()), sample(500, 'post-settle', geometry({ note: 144 }))];
+  const hopFinding = result(strip(hop, { post }), 'post-settle-jump');
+  assert.equal(hopFinding.pass, false, 'a hop after the last screencast frame is a post-settle jump');
+  assert.equal(hopFinding.frame, 2);
+  assert.equal(hopFinding.sampleAtMs, 500);
+  assert.equal(result(strip([...quiet, sample(500, 'post-settle', geometry({ note: 144 }))], { settleAt: 550, post }), 'post-settle-jump').pass, true,
+    'only geometry sampled after the settle point is judged for a post-settle jump');
+});
+
+test('samples no screencast frame was paired with take the clock of the nearest timed geometry', () => {
+  const g = (documentId) => ({ documentId });
+  const anchors = [
+    { window: 0, documentId: 'a', atMs: 100, pageTimeMs: 5100 },
+    { window: 0, documentId: 'a', atMs: 400, pageTimeMs: 5390 },
+    { window: 1, documentId: 'a', atMs: 100, pageTimeMs: 900 },
+  ];
+  const timed = timeUnpairedSamples([
+    { window: 0, at: 5350, geometry: g('a') },
+    { window: 0, at: 5150, geometry: g('a') },
+    { window: 1, at: 1000, geometry: g('a') },
+    { window: 0, at: 5200, geometry: g('b') },
+  ], anchors, 300);
+  assert.deepEqual(timed.map(({ window, atMs, phase }) => ({ window, atMs, phase })), [
+    { window: 0, atMs: 150, phase: 'transition' },
+    { window: 1, atMs: 200, phase: 'transition' },
+    { window: 0, atMs: 360, phase: 'post-settle' },
+  ], 'each sample uses its own window\'s nearest anchor; one from a document with no timed geometry is dropped');
+});
+
 test('Chromium screencast catches the one-frame defect between interval samples and reports fallback', { timeout: 45_000 }, async () => {
   fs.rmSync(frameRateScratch, { recursive: true, force: true });
   const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
@@ -407,6 +487,9 @@ test('Chromium screencast catches the one-frame defect between interval samples 
       ...defect.record.endpoints.map((o) => `endpoint ${o.atMs}ms x=${pillAt(o.geometry)}`),
     ];
     assert.equal(offGrid?.pass, false, `${JSON.stringify(offGrid)}\n${trace.join('\n')}`);
+    assert.ok(Array.isArray(defect.record.geometrySamples), 'samples drawn between screencast frames are kept for the detectors');
+    assert.ok(defect.record.geometrySamples.every((o, i, all) => Number.isFinite(o.atMs) && (i === 0 || o.atMs >= all[i - 1].atMs)), 'in time order');
+    assert.equal('geometrySamples' in JSON.parse(JSON.stringify(defect.record)), false, 'and kept out of report.json');
     assert.ok(defect.record.frames.filter((frame) => frame.imageRequired).length <= 3, 'only finding-adjacent frame images are retained');
     assert.ok(defect.record.frames.every((frame) => frame.geometry), 'geometry is retained for every captured frame');
     assert.ok(defect.record.contactSheet, 'the full sequence has a contact sheet');
