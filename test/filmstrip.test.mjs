@@ -313,6 +313,23 @@ test('frame-rate geometry detects a one-frame off-grid resting edge and inputles
   endOfTransitionDefect.frames[5].geometry.elements[0].runningAnimations = 1;
   assert.equal(analyzeFilmstrip(endOfTransitionDefect).find((finding) => finding.detector === 'off-device-pixel-grid').pass, false,
     'a final resting defect is detected with only a preceding aligned frame while the previous frame is still animating');
+  // On a busy machine the screencast can deliver nothing after the defect: the defect is the last frame and the frame
+  // before it is still moving. The geometry taken once the step settled shows the edge back on the grid (#587).
+  const lastFrameDefect = strip(false);
+  lastFrameDefect.frames = lastFrameDefect.frames.slice(0, 7);
+  lastFrameDefect.frames[5].geometry.elements[0].rect.x = 9.37;
+  lastFrameDefect.frames[5].geometry.animations.running = 1;
+  lastFrameDefect.frames[5].geometry.elements[0].runningAnimations = 1;
+  lastFrameDefect.frames[6].geometry.elements[0].rect.x = 10.25;
+  const settledAt = (x, atMs) => ({ atMs, window: 0, geometry: { ...structuredClone(lastFrameDefect.frames[6].geometry), elements: [{ ...lastFrameDefect.frames[6].geometry.elements[0], rect: { x, y: 10, width: 40, height: 20 } }] } });
+  const offGridOf = (s) => analyzeFilmstrip(s).find((finding) => finding.detector === 'off-device-pixel-grid');
+  assert.equal(offGridOf(lastFrameDefect).pass, true, 'with nothing after the last frame there is no aligned neighbour to judge against');
+  assert.equal(offGridOf({ ...lastFrameDefect, settleGeometry: [settledAt(10, 200)], endpoints: [settledAt(10, 300)] }).pass, false,
+    'the settled geometry after the last frame is its aligned neighbour');
+  assert.equal(offGridOf({ ...lastFrameDefect, settleGeometry: [settledAt(10.25, 200)], endpoints: [settledAt(10.25, 300)] }).pass, true,
+    'an edge that stays fractional once settled is not a one-frame defect');
+  assert.equal(offGridOf({ ...lastFrameDefect, settleGeometry: [settledAt(10, 100)], endpoints: [] }).pass, true,
+    'only geometry taken after the frame counts as the next one');
   assert.equal(analyzeFilmstrip(sampledAt100Ms).find((finding) => finding.detector === 'off-device-pixel-grid').pass, true,
     'the one-frame defect falls between 100 ms samples');
   assert.equal(analyzeFilmstrip(strip(false)).find((finding) => finding.detector === 'off-device-pixel-grid').pass, true);
