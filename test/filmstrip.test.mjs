@@ -121,16 +121,22 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const screenshot = page.screenshot.bind(page);
     let stalls = 0;
     let acting = false;
+    let stallOver;
+    const stalled = new Promise((resolve) => { stallOver = resolve; });
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // Only the first capture after calibration, once the action has started, stalls. The sampler widens its interval
+    // to what one capture costs, which on a busy runner (and for WebKit's screenshots) can pass 180 ms (#587), so the
+    // stall is long next to any interval, and the action runs on past it so the sampler meets the slots it missed.
     page.screenshot = async (options) => {
-      // Only the first capture after calibration, once the action has started, stalls.
-      if (acting && stalls++ === 0) await new Promise((resolve) => setTimeout(resolve, 180));
+      if (acting && stalls++ === 0) { await sleep(600); stallOver(); }
       return screenshot(options);
     };
     const missed = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'missed', action: () => { acting = true; return new Promise((resolve) => setTimeout(resolve, 500)); },
-      intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
+      page, browser, outDir: incompleteScratch, step: 'missed',
+      action: () => { acting = true; return Promise.race([stalled.then(() => sleep(300)), sleep(2500)]); },
+      intervalMs: 40, observationMs: 400, maxWindowMs: 3000,
     });
-    assert.ok(missed.record.missedIntervals > 0, JSON.stringify(missed.record.errors));
+    assert.ok(missed.record.missedIntervals > 0, `sampled every ${missed.record.effectiveIntervalMs} ms: ${JSON.stringify(missed.record.errors)}`);
     assert.equal(missed.record.complete, false);
     assert.ok(missed.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
 
@@ -394,7 +400,13 @@ test('Chromium screencast catches the one-frame defect between interval samples 
     assert.ok(defect.record.frames.every((frame, index, frames) => index === 0 || frame.captureTimestamp > frames[index - 1].captureTimestamp),
       'protocol frame timestamps stay in display order');
     const offGrid = defect.findings.find((finding) => finding.detector === 'off-device-pixel-grid');
-    assert.equal(offGrid?.pass, false, JSON.stringify(defect.findings));
+    const pillAt = (geometry) => geometry?.elements?.find((e) => e.kind === 'control')?.rect.x;
+    const trace = [
+      ...defect.record.frames.map((f) => `${f.phase} ${f.geometryAtMs}ms x=${pillAt(f.geometry)} anim=${f.geometry?.animations?.running}`),
+      ...defect.record.settleGeometry.map((o) => `settle ${o.atMs}ms x=${pillAt(o.geometry)}`),
+      ...defect.record.endpoints.map((o) => `endpoint ${o.atMs}ms x=${pillAt(o.geometry)}`),
+    ];
+    assert.equal(offGrid?.pass, false, `${JSON.stringify(offGrid)}\n${trace.join('\n')}`);
     assert.ok(defect.record.frames.filter((frame) => frame.imageRequired).length <= 3, 'only finding-adjacent frame images are retained');
     assert.ok(defect.record.frames.every((frame) => frame.geometry), 'geometry is retained for every captured frame');
     assert.ok(defect.record.contactSheet, 'the full sequence has a contact sheet');
