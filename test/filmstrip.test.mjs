@@ -858,15 +858,19 @@ test('a step settles on the page, so a busy test process does not move its settl
   try {
     const page = await browser.newPage();
     await page.setContent('<style>@keyframes in { from { opacity: 0 } to { opacity: 1 } }</style><p style="animation: in 200ms">Fading in</p>');
+    const pageOrigin = await page.evaluate(() => performance.timeOrigin);
     const pending = settle(page);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // The test process is held for 800 ms, as on a busy runner (#606). The page settles about 250 ms in.
+    // The test process is held, as on a busy runner (#606), long enough for the page to settle even on a slow machine
+    // (on a loaded Mac its frames came 30-110 ms apart and it settled up to 680 ms in, #615). Both clocks count from
+    // the epoch, so the page's settle time compares with the moment the hold ended. A settle timed by the process comes after it.
     const held = performance.now();
-    while (performance.now() - held < 800);
+    while (performance.now() - held < 2000);
+    const heldUntil = performance.timeOrigin + performance.now();
     const settled = await pending;
-    const pageNow = await page.evaluate(() => performance.now());
     assert.ok(Number.isFinite(settled?.at), `settle reports when the page settled: ${JSON.stringify(settled)}`);
-    assert.ok(pageNow - settled.at > 400, `the page settled ${Math.round(pageNow - settled.at)} ms before the held process read it`);
+    const early = heldUntil - (pageOrigin + settled.at);
+    assert.ok(early > 500, `the page settled ${Math.round(early)} ms before the held process could read it`);
   } finally {
     await browser.close();
   }
