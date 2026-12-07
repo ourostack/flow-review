@@ -656,6 +656,38 @@ test('the README demo finds the faint line and the post-settle hop', { timeout: 
   fs.rmSync(out, { recursive: true, force: true });
 });
 
+test('a popup window\'s screencast records the popup, not the page that opened it', { timeout: 20_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main><p>Opener content</p></main>');
+    const popupHtml = '<style>@keyframes turn { to { transform: rotate(1turn) } }</style>'
+      + '<main><p>Popup content</p><i style="display: inline-block; animation: turn 1s linear infinite">.</i></main>';
+    const { record } = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'popup',
+      action: async () => {
+        const popup = page.waitForEvent('popup');
+        await page.evaluate((html) => { const w = window.open('', 'preview'); w.document.write(html); w.document.close(); }, popupHtml);
+        await (await popup).waitForLoadState();
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      },
+      intervalMs: 100, observationMs: 400, maxWindowMs: 3000,
+    });
+    const texts = (frame) => (frame.geometry?.elements ?? []).map((element) => element.text);
+    const popupFrames = record.frames.filter((frame) => frame.windowName === 'preview' && frame.geometry);
+    assert.ok(popupFrames.length > 0, `the popup has frames with geometry: ${JSON.stringify(record.frames.map((f) => [f.windowName, f.captureMethod, texts(f)]))}`);
+    for (const frame of popupFrames) {
+      assert.ok(texts(frame).includes('Popup content') && !texts(frame).includes('Opener content'),
+        `popup frame ${frame.index} (${frame.captureMethod}) shows ${JSON.stringify(texts(frame))}`);
+    }
+    for (const frame of record.frames.filter((f) => f.windowName !== 'preview' && f.geometry)) {
+      assert.ok(!texts(frame).includes('Popup content'), `opener frame ${frame.index} shows ${JSON.stringify(texts(frame))}`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a screenshot slower than the interval spaces the strip instead of leaving it incomplete', { timeout: 20_000 }, async () => {
   const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
   try {
