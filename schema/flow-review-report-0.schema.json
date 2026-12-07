@@ -339,6 +339,7 @@
           "captureMethod": { "enum": ["cdp-screencast", "interval-fallback", "mixed"] },
           "notices": { "type": "array", "items": { "type": "string" } },
           "missedIntervals": { "type": "integer", "description": "Scheduled frame intervals that neither a screenshot nor the page's animation-frame geometry covered. Any makes the strip incomplete." },
+          "longestSampleGapMs": { "type": ["integer", "null"], "description": "The longest stretch, in any one window, from the start of the action with no geometry sample, in ms. A change on screen for less time than this can fall between samples and be missed; when it is longer than intervalMs a notice says so. Null when there were fewer than two samples." },
           "sampleOnlyIntervals": { "type": "integer", "description": "Scheduled frame intervals that got no screenshot but are covered by the page's animation-frame geometry, which the detectors judged. No frame image shows them; they don't make the strip incomplete." },
           "errors": { "type": "array", "items": { "type": "string" } },
           "complete": { "type": "boolean" },
