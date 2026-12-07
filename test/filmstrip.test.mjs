@@ -511,7 +511,7 @@ test('Chromium screencast catches the one-frame defect between interval samples 
       // screenshots is still judged (#587).
       const fallbackOffGrid = fallback.findings.find((finding) => finding.detector === 'off-device-pixel-grid');
       assert.equal(fallbackOffGrid?.pass, false, `the fallback judges the geometry drawn between its screenshots\n${JSON.stringify(fallbackOffGrid)}`);
-      assert.ok(Number.isFinite(fallbackOffGrid.sampleAtMs) && Number.isInteger(fallbackOffGrid.frame), 'and names the nearest screenshot');
+      assert.ok(Number.isInteger(fallbackOffGrid.frame), 'and names a screenshot: its own, or the nearest when the defect fell between screenshots');
     } finally {
       context.newCDPSession = original;
     }
