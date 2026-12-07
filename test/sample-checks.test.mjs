@@ -81,12 +81,17 @@ test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a
   try {
     const page = await browser.newPage();
     await page.setContent('<style>@keyframes p{from{opacity:.4}to{opacity:1}}#a{animation:p 1.6s infinite}</style><div id=a>hi</div>');
+    // The test's own animation-frame loop counts the frames the page draws. One sampling loop takes at most one sample per
+    // frame; two would take two. Close timestamps don't tell them apart: a busy runner can run one frame's after-paint
+    // sample just as the next frame starts, and that frame's sample follows it within a millisecond (#604).
+    await page.evaluate(() => { window.__frames = 0; const count = () => { window.__frames++; requestAnimationFrame(count); }; requestAnimationFrame(count); });
     await startSampler(page);
+    const framesBefore = await page.evaluate(() => window.__frames);
     const sampler = await startSampler(page);
     await page.waitForTimeout(500);
     const samples = await sampler.stop();
-    const gaps = samples.slice(1).filter((s, i) => s.t - samples[i].t < 3).length;
-    assert.equal(gaps, 0, 'one sampling loop, not two');
+    const frames = await page.evaluate(() => window.__frames) - framesBefore;
+    assert.ok(samples.length > 3 && samples.length <= frames, `one sampling loop, not two: ${samples.length} samples over ${frames} frames`);
     assert.ok(samples.some((s) => s.anim.some((x) => x.endsWith(':loop'))));
     const out = motionSpan(samples, { reducedMotion: true });
     assert.ok(out.some((f) => !f.pass), 'a looping animation fails under reduced motion');
