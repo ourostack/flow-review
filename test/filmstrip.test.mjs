@@ -507,8 +507,11 @@ test('Chromium screencast catches the one-frame defect between interval samples 
       assert.equal(fallback.record.captureMethod, 'interval-fallback');
       assert.match(fallback.record.notices.join(' '), /CDP screencast unavailable.*interval sampler/);
       assert.ok(fallback.record.frames.every((frame) => frame.captureMethod === 'interval-fallback'));
-      assert.equal(fallback.findings.find((finding) => finding.detector === 'off-device-pixel-grid')?.pass, true,
-        'the 100 ms fallback sampler misses the one-frame defect');
+      // The page's own animation-frame geometry runs without the screencast, so the defect between two interval
+      // screenshots is still judged (#587).
+      const fallbackOffGrid = fallback.findings.find((finding) => finding.detector === 'off-device-pixel-grid');
+      assert.equal(fallbackOffGrid?.pass, false, `the fallback judges the geometry drawn between its screenshots\n${JSON.stringify(fallbackOffGrid)}`);
+      assert.ok(Number.isFinite(fallbackOffGrid.sampleAtMs) && Number.isInteger(fallbackOffGrid.frame), 'and names the nearest screenshot');
     } finally {
       context.newCDPSession = original;
     }
@@ -636,8 +639,19 @@ test('the README demo finds the faint line and the post-settle hop', { timeout: 
   const findings = fs.readFileSync(path.join(out, 'findings.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const failing = findings.filter((finding) => !finding.pass);
   assert.ok(failing.some((finding) => finding.check === 'contrast' && finding.selector === '.sold-out'));
+  const demoTrace = () => {
+    const strip = JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8')).filmstrips?.find((s) => s.step === 'add-bun');
+    if (!strip) return 'no add-bun filmstrip';
+    const pickup = (geometry) => (geometry?.elements ?? []).find((e) => e.selector?.includes('pickup'))?.rect?.y;
+    return [
+      `transition=${strip.transitionWindowMs} postSettle=${strip.postSettleWindowMs} errors=${JSON.stringify(strip.errors)}`,
+      ...strip.frames.map((f) => `frame ${f.index} ${f.phase} geom=${f.geometryAtMs} pickup y=${pickup(f.geometry)}`),
+      ...strip.settleGeometry.map((o) => `settle ${o.atMs} pickup y=${pickup(o.geometry)}`),
+      ...strip.endpoints.map((o) => `endpoint ${o.atMs} pickup y=${pickup(o.geometry)}`),
+    ].join('\n');
+  };
   assert.ok(failing.some((finding) => finding.detector === 'post-settle-jump' && finding.geometryDelta === 44),
-    JSON.stringify(findings.filter((finding) => finding.detector === 'post-settle-jump')));
+    `${JSON.stringify(findings.filter((finding) => finding.detector === 'post-settle-jump'))}\n${demoTrace()}`);
   assert.equal(failing.every((finding) => finding.check === 'contrast' || finding.detector === 'post-settle-jump'), true);
   fs.rmSync(out, { recursive: true, force: true });
 });
