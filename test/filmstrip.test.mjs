@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, captureTransition, longestSampleGap, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, captureTransition, longestSampleGap, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -548,6 +548,29 @@ test('detectors judge geometry sampled between screencast frames', () => {
     'only geometry sampled after the settle point is judged for a post-settle jump');
 });
 
+test('a screencast frame is paired with the geometry drawn nearest it, never with geometry drawn long after it', () => {
+  const sample = (at, documentId = 'a') => ({ at, geometry: { documentId } });
+  const ats = (list) => list.map((s) => s.at);
+  // The page's main thread drew nothing for 145 ms while the compositor kept sending frames (#599). The only new
+  // sample is from after the stall; the frame shows the geometry the previous frame was paired with.
+  const previous = sample(103);
+  const stalled = pairScreencastGeometry([sample(248)], previous, 115);
+  assert.equal(stalled.result, previous, 'the previous frame\'s geometry is nearer than the next one drawn');
+  assert.deepEqual(ats(stalled.unpaired), []);
+  assert.deepEqual(ats(stalled.remaining), [248], 'the later sample waits for the frame that shows it');
+  // A one-off sample can be drained before the sampler's own sample from the same frame: pairing goes by when each was
+  // drawn, not the order they crossed the protocol.
+  const reordered = pairScreencastGeometry([sample(248), sample(247), sample(320)], previous, 249);
+  assert.deepEqual([reordered.result.at, ats(reordered.unpaired), ats(reordered.remaining)], [248, [247], [320]]);
+  // Geometry drawn before the previous frame's is never paired with a later frame.
+  const late = pairScreencastGeometry([sample(90), sample(140)], previous, 100);
+  assert.deepEqual([late.result, ats(late.unpaired), ats(late.remaining)], [previous, [90], [140]]);
+  // The first frame, or the first of a new document, has no previous geometry to fall back on.
+  assert.equal(pairScreencastGeometry([sample(248)], null, 115).result.at, 248);
+  const navigated = pairScreencastGeometry([sample(30, 'b'), sample(60, 'b')], previous, 40);
+  assert.deepEqual([navigated.result.at, ats(navigated.remaining)], [30, [60]]);
+});
+
 test('samples no screencast frame was paired with take the clock of the nearest timed geometry', () => {
   const g = (documentId) => ({ documentId });
   const anchors = [
@@ -596,16 +619,27 @@ test('Chromium screencast catches the one-frame defect between interval samples 
       'protocol frame timestamps stay in display order');
     const offGrid = defect.findings.find((finding) => finding.detector === 'off-device-pixel-grid');
     const pillAt = (geometry) => geometry?.elements?.find((e) => e.kind === 'control')?.rect.x;
-    const trace = [
-      ...defect.record.frames.map((f) => `${f.phase} ${f.geometryAtMs}ms x=${pillAt(f.geometry)} anim=${f.geometry?.animations?.running}`),
+    const failing = defect.findings.filter((finding) => !finding.pass && Number.isInteger(finding.frame));
+    const trace = () => [
+      JSON.stringify(failing.map(({ detector, frame, sampleAtMs, previousFrame, previousSampleAtMs }) => ({ detector, frame, sampleAtMs, previousFrame, previousSampleAtMs }))),
+      ...defect.record.frames.map((f) => `frame ${f.index}${f.imageRequired ? ' kept' : ''} ${f.phase} shot=${f.screenshotAtMs}ms geom=${f.geometryAtMs}ms page=${f.pageTimeMs} x=${pillAt(f.geometry)} anim=${f.geometry?.animations?.running}`),
+      ...(defect.record.geometrySamples ?? []).map((o) => `sample ${o.phase} ${o.atMs}ms page=${o.pageTimeMs} x=${pillAt(o.geometry)} anim=${o.geometry?.animations?.running}`),
       ...defect.record.settleGeometry.map((o) => `settle ${o.atMs}ms x=${pillAt(o.geometry)}`),
       ...defect.record.endpoints.map((o) => `endpoint ${o.atMs}ms x=${pillAt(o.geometry)}`),
-    ];
-    assert.equal(offGrid?.pass, false, `${JSON.stringify(offGrid)}\n${trace.join('\n')}`);
+    ].join('\n');
+    assert.equal(offGrid?.pass, false, `${JSON.stringify(offGrid)}\n${trace()}`);
     assert.ok(Array.isArray(defect.record.geometrySamples), 'samples drawn between screencast frames are kept for the detectors');
     assert.ok(defect.record.geometrySamples.every((o, i, all) => Number.isFinite(o.atMs) && (i === 0 || o.atMs >= all[i - 1].atMs)), 'in time order');
     assert.equal('geometrySamples' in JSON.parse(JSON.stringify(defect.record)), false, 'and kept out of report.json');
-    assert.ok(defect.record.frames.filter((frame) => frame.imageRequired).length <= 3, 'only finding-adjacent frame images are retained');
+    // Each failing finding keeps its frame's image and the frames either side of it; every other image is dropped. The
+    // off-grid finding names the frame nearest the fractional edge and the drift finding the frame nearest the sample
+    // where the pill moved back, which can be the next frame or the one after, so the kept set isn't a fixed count (#599).
+    const adjacent = new Set(failing.flatMap((finding) => [finding.frame - 1, finding.frame, finding.frame + 1]));
+    assert.deepEqual(defect.record.frames.filter((frame) => frame.imageRequired).map((frame) => frame.index),
+      defect.record.frames.filter((frame) => adjacent.has(frame.index)).map((frame) => frame.index),
+      `only finding-adjacent frame images are retained\n${trace()}`);
+    assert.ok(defect.record.frames.every((frame) => frame.imageRequired === !!frame.image), 'a dropped frame has no image');
+    assert.ok(defect.record.frames.filter((frame) => frame.imageRequired).length < defect.record.frames.length, 'and frames away from the findings are dropped');
     assert.ok(defect.record.frames.every((frame) => frame.geometry), 'geometry is retained for every captured frame');
     assert.ok(defect.record.contactSheet, 'the full sequence has a contact sheet');
     const resetPill = () => page.evaluate(() => new Promise((resolve) => {
