@@ -216,6 +216,42 @@ test('a slow geometry sample does not make the sampler skip the frames after it'
   }
 });
 
+test('the sampler skips no frame in which the page changed', { timeout: 20_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    // Every sample reads #slow's text, which takes 8 ms: long enough that the sampler would skip the next frame to spare
+    // the main thread, short enough that the next frame comes inside the skip. The page moves #pill 1 px on every frame
+    // and notes each position, so each position is on screen for one frame, as a one-frame defect is (#601).
+    await page.setContent('<main><p id="slow">Slow to read</p><button id="pill" style="position:absolute;left:0;top:40px;width:40px;height:20px">pill</button></main>');
+    await page.evaluate(() => {
+      Object.defineProperty(document.querySelector('#slow'), 'innerText', {
+        get() { const end = performance.now() + 8; while (performance.now() < end); return 'Slow to read'; },
+      });
+      window.__drawn = [];
+      const pill = document.querySelector('#pill');
+      const draw = () => { pill.style.left = `${window.__drawn.length + 1}px`; window.__drawn.push(window.__drawn.length + 1); requestAnimationFrame(draw); };
+      requestAnimationFrame(draw);
+    });
+    page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+    const { record } = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'changing-frames',
+      action: () => new Promise((resolve) => setTimeout(resolve, 600)),
+      intervalMs: 100, observationMs: 100, maxWindowMs: 3000,
+    });
+    const sampled = new Set(record.geometrySamples.map((s) => s.geometry.elements.find((e) => e.selector?.includes('pill') || e.kind === 'control')?.rect.x));
+    const drawn = await page.evaluate(() => window.__drawn);
+    const first = Math.min(...[...sampled].filter(Number.isFinite));
+    const last = Math.max(...[...sampled].filter(Number.isFinite));
+    const missed = drawn.filter((x) => x > first && x < last && !sampled.has(x));
+    assert.ok(last - first > 10, `positions ${first}-${last} sampled`);
+    assert.deepEqual(missed, [], `positions the page drew for one frame that no sample saw, of ${first}-${last}`);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 20_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
@@ -629,12 +665,14 @@ test('Chromium screencast catches the one-frame defect between interval samples 
     const offGrid = defect.findings.find((finding) => finding.detector === 'off-device-pixel-grid');
     const pillAt = (geometry) => geometry?.elements?.find((e) => e.kind === 'control')?.rect.x;
     const failing = defect.findings.filter((finding) => !finding.pass && Number.isInteger(finding.frame));
-    const trace = () => [
-      JSON.stringify(failing.map(({ detector, frame, sampleAtMs, previousFrame, previousSampleAtMs }) => ({ detector, frame, sampleAtMs, previousFrame, previousSampleAtMs }))),
-      ...defect.record.frames.map((f) => `frame ${f.index}${f.imageRequired ? ' kept' : ''} ${f.phase} shot=${f.screenshotAtMs}ms geom=${f.geometryAtMs}ms page=${f.pageTimeMs} x=${pillAt(f.geometry)} anim=${f.geometry?.animations?.running}`),
-      ...(defect.record.geometrySamples ?? []).map((o) => `sample ${o.phase} ${o.atMs}ms page=${o.pageTimeMs} x=${pillAt(o.geometry)} anim=${o.geometry?.animations?.running}`),
-      ...defect.record.settleGeometry.map((o) => `settle ${o.atMs}ms x=${pillAt(o.geometry)}`),
-      ...defect.record.endpoints.map((o) => `endpoint ${o.atMs}ms x=${pillAt(o.geometry)}`),
+    const trace = ({ findings, record } = defect) => [
+      JSON.stringify(findings.filter((finding) => !finding.pass && Number.isInteger(finding.frame))
+        .map(({ detector, frame, sampleAtMs, previousFrame, previousSampleAtMs }) => ({ detector, frame, sampleAtMs, previousFrame, previousSampleAtMs }))),
+      `longestSampleGapMs=${record.longestSampleGapMs}`,
+      ...record.frames.map((f) => `frame ${f.index}${f.imageRequired ? ' kept' : ''} ${f.phase} shot=${f.screenshotAtMs}ms geom=${f.geometryAtMs}ms page=${f.pageTimeMs} x=${pillAt(f.geometry)} anim=${f.geometry?.animations?.running}`),
+      ...(record.geometrySamples ?? []).map((o) => `sample ${o.phase} ${o.atMs}ms page=${o.pageTimeMs} x=${pillAt(o.geometry)} anim=${o.geometry?.animations?.running}`),
+      ...record.settleGeometry.map((o) => `settle ${o.atMs}ms x=${pillAt(o.geometry)}`),
+      ...record.endpoints.map((o) => `endpoint ${o.atMs}ms x=${pillAt(o.geometry)}`),
     ].join('\n');
     assert.equal(offGrid?.pass, false, `${JSON.stringify(offGrid)}\n${trace()}`);
     assert.ok(Array.isArray(defect.record.geometrySamples), 'samples drawn between screencast frames are kept for the detectors');
@@ -668,7 +706,7 @@ test('Chromium screencast catches the one-frame defect between interval samples 
       // The page's own animation-frame geometry runs without the screencast, so the defect between two interval
       // screenshots is still judged (#587).
       const fallbackOffGrid = fallback.findings.find((finding) => finding.detector === 'off-device-pixel-grid');
-      assert.equal(fallbackOffGrid?.pass, false, `the fallback judges the geometry drawn between its screenshots\n${JSON.stringify(fallbackOffGrid)}`);
+      assert.equal(fallbackOffGrid?.pass, false, `the fallback judges the geometry drawn between its screenshots\n${JSON.stringify(fallbackOffGrid)}\n${trace(fallback)}`);
       assert.ok(Number.isInteger(fallbackOffGrid.frame), 'and names a screenshot: its own, or the nearest when the defect fell between screenshots');
     } finally {
       context.newCDPSession = original;
