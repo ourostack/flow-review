@@ -752,8 +752,10 @@ test('a screencast frame Chromium delivers late keeps its place in display order
     const page = await context.newPage();
     await page.setContent(fs.readFileSync(path.join(fixture, 'site/frame-rate.html'), 'utf8'));
     // Chromium encodes up to three screencast frames at once and sends each when its encode ends, so a slow encode
-    // sends its frame after a later one (#614). Hold the third frame back until the fourth has been delivered.
+    // sends its frame after a later one (#614). Once the pill is moving, hold the third frame back until the next one
+    // has been delivered.
     let late = null;
+    let moving = false;
     const original = context.newCDPSession;
     context.newCDPSession = async (target) => {
       const session = await original.call(context, target);
@@ -763,8 +765,8 @@ test('a screencast frame Chromium delivers late keeps its place in display order
         let seen = 0;
         let held = null;
         return on(event, (frame) => {
-          seen += 1;
-          if (seen === 3) {
+          if (moving) seen += 1;
+          if (seen === 3 && late === null && !held) {
             held = frame;
             return;
           }
@@ -778,8 +780,8 @@ test('a screencast frame Chromium delivers late keeps its place in display order
       };
       return session;
     };
-    // The page moves the pill on its main thread every frame, so each screencast frame has geometry drawn for it, until
-    // the held frame has been delivered.
+    // The page moves the pill on its main thread every frame, which the sampler samples every frame, until the held
+    // frame has been delivered.
     const move = () => page.evaluate(() => new Promise((resolve) => {
       const pill = document.querySelector('#pill');
       pill.style.transition = 'none';
@@ -795,6 +797,7 @@ test('a screencast frame Chromium delivers late keeps its place in display order
     const { record } = await captureTransition({
       page, browser, outDir, step: 'late-frame', intervalMs: 100, observationMs: 80,
       action: async () => {
+        moving = true;
         for (let round = 0; round < 10 && late === null; round++) await move();
       },
     });
@@ -808,9 +811,17 @@ test('a screencast frame Chromium delivers late keeps its place in display order
     const strip = record.frames.map((f) => `${f.index} ts=${f.captureTimestamp} page=${f.pageTimeMs}`).join('\n');
     const pageTimes = record.frames.map((frame) => frame.pageTimeMs);
     assert.deepEqual(pageTimes, [...pageTimes].sort((a, b) => a - b), `geometry is paired in drawing order\n${strip}`);
+    // The late frame shows the geometry drawn nearest its time between its neighbours' geometry. Without that, it took
+    // the next frame's geometry, though the page drew geometry nearer its time.
     const at = timestamps.indexOf(late);
-    assert.ok(record.frames[at].pageTimeMs < record.frames[at + 1].pageTimeMs,
-      `the late frame shows geometry drawn before the next frame's, not the next frame's own\n${strip}`);
+    const frame = record.frames[at];
+    const target = frame.pageTimeMs + frame.sampleTiming.alignment.estimatedDeltaMs;
+    const low = record.frames[at - 1]?.pageTimeMs ?? -Infinity;
+    const high = record.frames[at + 1].pageTimeMs;
+    const between = record.geometrySamples.filter((sample) => sample.pageTimeMs >= low && sample.pageTimeMs <= high).map((sample) => sample.pageTimeMs);
+    const nearest = Math.min(...[low, high, ...between].map((pageTime) => Math.abs(pageTime - target)));
+    assert.ok(Math.abs(frame.pageTimeMs - target) <= nearest + 1,
+      `the late frame (${at}, for page time ${target}) shows the nearest geometry; samples between its neighbours: ${between}\n${strip}`);
   } finally {
     await browser.close();
     fs.rmSync(outDir, { recursive: true, force: true });
