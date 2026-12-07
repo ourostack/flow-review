@@ -178,13 +178,13 @@ test('a screenshot that overruns its slot while the page draws is covered by its
   }
 });
 
-test('a slow geometry sample does not leave the page unsampled for longer than its frames allow', { timeout: 20_000 }, async () => {
+test('a slow geometry sample does not make the sampler skip the frames after it', { timeout: 20_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
     const page = await browser.newPage();
     // Every sample reads #slow's text, which takes 30 ms, as a whole sample can on a busy runner. #frame changes on
-    // every frame, so every sample differs and comes back; the page records when each of its frames began.
+    // every frame, so every sample differs and comes back; the page notes the time in each of its frames.
     await page.setContent('<main><p id="slow">Slow to read</p><p id="frame">0</p></main>');
     await page.evaluate(() => {
       Object.defineProperty(document.querySelector('#slow'), 'innerText', {
@@ -192,7 +192,7 @@ test('a slow geometry sample does not leave the page unsampled for longer than i
       });
       window.__frameTimes = [];
       const frame = document.querySelector('#frame');
-      const draw = (at) => { window.__frameTimes.push(at); frame.textContent = String(window.__frameTimes.length); requestAnimationFrame(draw); };
+      const draw = () => { window.__frameTimes.push(performance.now()); frame.textContent = String(window.__frameTimes.length); requestAnimationFrame(draw); };
       requestAnimationFrame(draw);
     });
     page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
@@ -201,14 +201,16 @@ test('a slow geometry sample does not leave the page unsampled for longer than i
       action: () => new Promise((resolve) => setTimeout(resolve, 1200)),
       intervalMs: 100, observationMs: 300, maxWindowMs: 3000,
     });
-    const samples = record.geometrySamples.filter((s) => s.phase === 'transition').map((s) => s.pageTimeMs);
-    const frames = (await page.evaluate(() => window.__frameTimes)).filter((at) => at >= samples[0] && at <= samples.at(-1));
-    const longestGap = (times) => Math.max(...times.slice(1).map((at, i) => at - times[i]));
-    // A sample may skip frames to spare the main thread, but never for long: a skipped frame followed by a stall
-    // (a WebKit screenshot holds the page's frames for up to 100 ms on a busy runner) hid a 104 ms flicker (#595).
-    assert.ok(samples.length > 5, `${samples.length} samples`);
-    assert.ok(longestGap(samples) <= longestGap(frames) + 20,
-      `longest gap between samples ${Math.round(longestGap(samples))} ms, between frames ${Math.round(longestGap(frames))} ms\nsamples ${samples.join(',')}`);
+    const samples = record.geometrySamples.map((s) => s.pageTimeMs).sort((a, b) => a - b);
+    const frames = await page.evaluate(() => window.__frameTimes);
+    // Each frame the page drew between two samples. A sample's own frame is one of them (the page notes its time
+    // before or after the sample, in the same frame), so one means no frame was skipped.
+    const between = samples.slice(1).map((at, i) => frames.filter((t) => t > samples[i] && t <= at).length);
+    // The sampler may skip frames to spare the main thread, but never for more than 20 ms, and a frame after a 30 ms
+    // sample begins later than that. It used to skip 4 x 30 ms of frames: a skip followed by a stall (a WebKit
+    // screenshot holds the page's frames for up to 100 ms on a busy runner) hid a 104 ms flicker (#595).
+    assert.ok(samples.length > 10, `${samples.length} samples`);
+    assert.ok(Math.max(...between) <= 2, `frames drawn between consecutive samples: ${between.join(',')}`);
   } finally {
     await browser.close();
   }
