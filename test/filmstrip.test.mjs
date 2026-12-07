@@ -546,7 +546,20 @@ test('opt-in run emits a standalone complete packet and records real defects and
   ];
   for (const [step, detector] of expected) {
     const finding = findings.find((f) => f.check === 'filmstrip' && f.step === step && f.detector === detector);
-    assert.ok(finding && finding.pass === false && !finding.incomplete, `${step} should fail ${detector}`);
+    // A miss prints the step's capture: when each frame, settle and endpoint geometry was taken, and what it showed.
+    const trace = () => {
+      const strip = report.filmstrips.find((s) => s.step === step);
+      if (!strip) return 'no filmstrip';
+      const shown = (geometry) => (geometry?.elements ?? []).filter((e) => ['#flicker-content', '#delayed'].includes(e.selector))
+        .map((e) => `${e.selector} visible=${e.visible} opacity=${e.opacity?.toFixed?.(2)} y=${e.rect?.y}`).join(' ');
+      return [
+        `method=${strip.captureMethod} complete=${strip.complete} errors=${JSON.stringify(strip.errors)} notices=${JSON.stringify(strip.notices)}`,
+        ...strip.frames.map((f) => `frame ${f.index} ${f.phase} shot=${f.screenshotAtMs} geom=${f.geometryAtMs} page=${f.pageTimeMs} ${shown(f.geometry)}`),
+        ...strip.settleGeometry.map((o) => `settle ${o.atMs} page=${o.pageTimeMs} ${shown(o.geometry)}`),
+        ...strip.endpoints.map((o) => `endpoint ${o.atMs} page=${o.pageTimeMs} ${shown(o.geometry)}`),
+      ].join('\n');
+    };
+    assert.ok(finding && finding.pass === false && !finding.incomplete, `${step} should fail ${detector}\n${JSON.stringify(finding)}\n${finding?.pass === false && !finding.incomplete ? '' : trace()}`);
     assert.ok(finding.evidence && fs.statSync(path.join(scratch, finding.evidence)).size > 0, `${step} ${detector} has a cropped evidence image`);
   }
   const jumpFinding = findings.find((finding) => finding.step === 'jump' && finding.detector === 'post-settle-jump');
@@ -623,7 +636,8 @@ test('the README demo finds the faint line and the post-settle hop', { timeout: 
   const findings = fs.readFileSync(path.join(out, 'findings.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const failing = findings.filter((finding) => !finding.pass);
   assert.ok(failing.some((finding) => finding.check === 'contrast' && finding.selector === '.sold-out'));
-  assert.ok(failing.some((finding) => finding.detector === 'post-settle-jump' && finding.geometryDelta === 44));
+  assert.ok(failing.some((finding) => finding.detector === 'post-settle-jump' && finding.geometryDelta === 44),
+    JSON.stringify(findings.filter((finding) => finding.detector === 'post-settle-jump')));
   assert.equal(failing.every((finding) => finding.check === 'contrast' || finding.detector === 'post-settle-jump'), true);
   fs.rmSync(out, { recursive: true, force: true });
 });
