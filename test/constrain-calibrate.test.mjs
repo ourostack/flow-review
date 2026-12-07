@@ -43,6 +43,16 @@ test('a factor that barely moved for a change is noise, and never makes a correc
   assert.equal(nextCorrection(4, [{ strength: 1, achieved: 5 }, { strength: 0.8, achieved: 4.8 }]), 4 / 4.8);
 });
 
+test('from three measurements a correction follows the line through all of them, not the last scatter', () => {
+  // A duty cycle's factors on a shared macOS runner: ratios within 10% of each other read 3.14 to 4.67.
+  const readings = [[1, 5.5], [0.7275, 3.14], [0.835, 4.6], [0.795, 3.65], [0.82, 3.66], [0.895, 4.52], [0.85, 4.67]];
+  const history = readings.map(([strength, achieved]) => ({ strength, achieved }));
+  const last = history.at(-1);
+  assert.ok(nextCorrection(4, history.slice(0, 2)) > 1, 'two readings take the last at its word');
+  const k = nextCorrection(4, history);
+  assert.ok(k > 0.95 && k < 1.02, `${k}: the line puts 4× at about the strength it was at, where the last reading (${last.achieved}×) asked for ${(4 / last.achieved).toFixed(2)}`);
+});
+
 test("a median's error grows with the pairs' scatter and shrinks with their number", () => {
   assert.equal(medianError([4]), Infinity);
   assert.equal(medianError([4, 4, 4]), 0);
