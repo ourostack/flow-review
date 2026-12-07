@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, captureTransition, longestSampleGap, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -617,6 +617,24 @@ test('a screencast frame is paired with the geometry drawn nearest it, never wit
   assert.deepEqual([navigated.result.at, ats(navigated.remaining)], [30, [60]]);
 });
 
+test('a screencast frame delivered after a later one is paired with geometry drawn between its neighbours', () => {
+  const sample = (at, documentId = 'a') => ({ at, geometry: { documentId } });
+  const ats = (list) => list.map((s) => s.at);
+  // Chromium encodes screencast frames in parallel and sends each when its encode ends, so a frame can arrive after a
+  // later one (#614). By then the frames either side of it are paired, and the samples drawn between them are unpaired.
+  const before = sample(100);
+  const after = sample(150);
+  const unpaired = [sample(60), sample(117), sample(133), sample(160), sample(120, 'b')];
+  const late = pairLateScreencastFrame(unpaired, before, after, 131);
+  assert.equal(late.result.at, 133, 'the sample drawn nearest the frame\'s time, between its neighbours\' geometry');
+  assert.deepEqual(ats(late.unpaired), [60, 117, 160, 120], 'the pick is no longer unpaired; every other sample stays');
+  assert.equal(pairLateScreencastFrame(unpaired, before, after, 102).result, before, 'a neighbour\'s geometry can be nearest');
+  assert.equal(pairLateScreencastFrame(unpaired, before, after, 170).result, after, 'never geometry drawn after the next frame\'s');
+  assert.equal(pairLateScreencastFrame(unpaired, before, after, 40).result, before, 'never geometry drawn before the previous frame\'s');
+  assert.equal(pairLateScreencastFrame([sample(60), sample(90)], null, after, 70).result.at, 60, 'the first frame of the stream has no previous frame');
+  assert.equal(pairLateScreencastFrame([sample(60)], sample(50, 'b'), after, 70).result.at, 60, 'nor does the first frame of a new document');
+});
+
 test('samples no screencast frame was paired with take the clock of the nearest timed geometry', () => {
   const g = (documentId) => ({ documentId });
   const anchors = [
@@ -722,6 +740,91 @@ test('Chromium screencast catches the one-frame defect between interval samples 
   } finally {
     await browser.close();
     fs.rmSync(frameRateScratch, { recursive: true, force: true });
+  }
+});
+
+test('a screencast frame Chromium delivers late keeps its place in display order and its own geometry', { timeout: 45_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  const context = await browser.newContext({ viewport: { width: 390, height: 240 }, deviceScaleFactor: 1 });
+  const outDir = path.join(root, '.scratch/test-filmstrip-late-frame');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  try {
+    const page = await context.newPage();
+    await page.setContent(fs.readFileSync(path.join(fixture, 'site/frame-rate.html'), 'utf8'));
+    // Chromium encodes up to three screencast frames at once and sends each when its encode ends, so a slow encode
+    // sends its frame after a later one (#614). Once the pill is moving, hold the third frame back until the next one
+    // has been delivered.
+    let late = null;
+    let moving = false;
+    const original = context.newCDPSession;
+    context.newCDPSession = async (target) => {
+      const session = await original.call(context, target);
+      const on = session.on.bind(session);
+      session.on = (event, handler) => {
+        if (event !== 'Page.screencastFrame') return on(event, handler);
+        let seen = 0;
+        let held = null;
+        return on(event, (frame) => {
+          if (moving) seen += 1;
+          if (seen === 3 && late === null && !held) {
+            held = frame;
+            return;
+          }
+          handler(frame);
+          if (held) {
+            late = held.metadata.timestamp;
+            handler(held);
+            held = null;
+          }
+        });
+      };
+      return session;
+    };
+    // The page moves the pill on its main thread every frame, which the sampler samples every frame, until the held
+    // frame has been delivered.
+    const move = () => page.evaluate(() => new Promise((resolve) => {
+      const pill = document.querySelector('#pill');
+      pill.style.transition = 'none';
+      const start = performance.now();
+      const step = () => {
+        const elapsed = performance.now() - start;
+        pill.style.transform = `translateX(${Math.round(elapsed / 10)}px)`;
+        if (elapsed < 200) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    }));
+    const { record } = await captureTransition({
+      page, browser, outDir, step: 'late-frame', intervalMs: 100, observationMs: 80,
+      action: async () => {
+        moving = true;
+        for (let round = 0; round < 10 && late === null; round++) await move();
+      },
+    });
+    context.newCDPSession = original;
+    assert.equal(record.captureMethod, 'cdp-screencast');
+    assert.ok(Number.isFinite(late), 'the held frame was delivered after a later one');
+    const timestamps = record.frames.map((frame) => frame.captureTimestamp);
+    assert.ok(timestamps.includes(late), 'the late frame is recorded');
+    assert.deepEqual(timestamps, [...timestamps].sort((a, b) => a - b), 'frames are recorded in display order');
+    assert.deepEqual(record.frames.map((frame) => frame.index), record.frames.map((_, index) => index), 'each index is its place in the strip');
+    const strip = record.frames.map((f) => `${f.index} ts=${f.captureTimestamp} page=${f.pageTimeMs}`).join('\n');
+    const pageTimes = record.frames.map((frame) => frame.pageTimeMs);
+    assert.deepEqual(pageTimes, [...pageTimes].sort((a, b) => a - b), `geometry is paired in drawing order\n${strip}`);
+    // The late frame shows the geometry drawn nearest its time between its neighbours' geometry. Without that, it took
+    // the next frame's geometry, though the page drew geometry nearer its time.
+    const at = timestamps.indexOf(late);
+    const frame = record.frames[at];
+    const target = frame.pageTimeMs + frame.sampleTiming.alignment.estimatedDeltaMs;
+    const low = record.frames[at - 1]?.pageTimeMs ?? -Infinity;
+    const high = record.frames[at + 1].pageTimeMs;
+    const between = record.geometrySamples.filter((sample) => sample.pageTimeMs >= low && sample.pageTimeMs <= high).map((sample) => sample.pageTimeMs);
+    const nearest = Math.min(...[low, high, ...between].map((pageTime) => Math.abs(pageTime - target)));
+    assert.ok(Math.abs(frame.pageTimeMs - target) <= nearest + 1,
+      `the late frame (${at}, for page time ${target}) shows the nearest geometry; samples between its neighbours: ${between}\n${strip}`);
+  } finally {
+    await browser.close();
+    fs.rmSync(outDir, { recursive: true, force: true });
   }
 });
 
