@@ -119,13 +119,15 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const originalCDPSession = context.newCDPSession;
     context.newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
     const screenshot = page.screenshot.bind(page);
-    let calls = 0;
+    let stalls = 0;
+    let acting = false;
     page.screenshot = async (options) => {
-      if (++calls === 2) await new Promise((resolve) => setTimeout(resolve, 180));
+      // Only the first capture after calibration, once the action has started, stalls.
+      if (acting && stalls++ === 0) await new Promise((resolve) => setTimeout(resolve, 180));
       return screenshot(options);
     };
     const missed = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'missed', action: () => new Promise((resolve) => setTimeout(resolve, 500)),
+      page, browser, outDir: incompleteScratch, step: 'missed', action: () => { acting = true; return new Promise((resolve) => setTimeout(resolve, 500)); },
       intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
     });
     assert.ok(missed.record.missedIntervals > 0, JSON.stringify(missed.record.errors));
@@ -512,4 +514,28 @@ test('the README demo finds the faint line and the post-settle hop', { timeout: 
   assert.ok(failing.some((finding) => finding.detector === 'post-settle-jump' && finding.geometryDelta === 44));
   assert.equal(failing.every((finding) => finding.check === 'contrast' || finding.detector === 'post-settle-jump'), true);
   fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('a screenshot slower than the interval spaces the strip instead of leaving it incomplete', { timeout: 20_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main><p>Visible content</p></main>');
+    const context = page.context();
+    context.newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+    const screenshot = page.screenshot.bind(page);
+    page.screenshot = async (options) => {
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      return screenshot(options);
+    };
+    const slow = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'slow', action: () => new Promise((resolve) => setTimeout(resolve, 500)),
+      intervalMs: 40, observationMs: 400, maxWindowMs: 1000,
+    });
+    assert.ok(slow.record.effectiveIntervalMs > 40, 'the interval follows what one capture costs');
+    assert.equal(slow.record.missedIntervals, 0, JSON.stringify(slow.record.errors));
+    assert.ok(slow.record.notices.some((n) => /sampled every/.test(n)));
+  } finally {
+    await browser.close();
+  }
 });
