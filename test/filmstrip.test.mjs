@@ -544,8 +544,17 @@ test('detectors judge geometry sampled between screencast frames', () => {
   assert.equal(hopFinding.pass, false, 'a hop after the last screencast frame is a post-settle jump');
   assert.equal(hopFinding.frame, 2);
   assert.equal(hopFinding.sampleAtMs, 500);
-  assert.equal(result(strip([...quiet, sample(500, 'post-settle', geometry({ note: 144 }))], { settleAt: 550, post }), 'post-settle-jump').pass, true,
-    'only geometry sampled after the settle point is judged for a post-settle jump');
+  // On a busy runner the geometry read after the step settles can come after the hop (#585): the settle point is when
+  // the action ended, and the first geometry drawn after it is what the hop is measured from.
+  const lateRead = { settleAt: 550, post: [frame(2, 350, 'post-settle', geometry()), frame(3, 520, 'post-settle', geometry({ note: 144 }))] };
+  const beforeRead = result({ ...strip(hop, lateRead), settleGeometry: [{ window: 0, atMs: 550, geometry: geometry({ note: 144 }) }] }, 'post-settle-jump');
+  assert.equal(beforeRead.pass, false, 'a hop after the settle point but before the settle geometry was read is a post-settle jump');
+  assert.equal(beforeRead.frame, 3, 'it names the frame nearest the geometry that moved');
+  assert.equal(beforeRead.sampleAtMs, 500);
+  assert.equal(beforeRead.geometryDelta, 44);
+  const during = quiet.map((s) => (s.atMs === 150 ? sample(150, 'transition', geometry({ note: 144 })) : s));
+  assert.equal(result(strip([...during, sample(400, 'post-settle', geometry())], { post }), 'post-settle-jump').pass, true,
+    'geometry drawn before the settle point is not judged for a post-settle jump');
 });
 
 test('a screencast frame is paired with the geometry drawn nearest it, never with geometry drawn long after it', () => {
