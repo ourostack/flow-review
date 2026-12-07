@@ -42,7 +42,7 @@
       button.addEventListener('click', () => {
         names.push(button.dataset.name);
         list.textContent = names.join(', ');
-        if (basket.hidden) { basket.hidden = false; basket.classList.add('opening'); setTimeout(() => pickup.classList.add('nudged'), 450); }
+        if (basket.hidden) { basket.hidden = false; basket.classList.add('opening'); basket.addEventListener('animationend', () => setTimeout(() => pickup.classList.add('nudged'), 700), { once: true }); }
       });
     }
   </script>
