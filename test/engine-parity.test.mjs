@@ -137,10 +137,13 @@ test('long tasks: WebKit times the main thread with a timer and finds what Chrom
       setTimeout(() => { task(); if (extra) { window.done = undefined; setTimeout(task, 50); } }, 50);
     };
   </script></body></html>`;
-  const startup = `window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
+  // A long task while the page starts, before the measured window. It waits for the page's first frame: Chromium
+  // reports neither a longtask nor a long-animation-frame entry for a task that runs before it, so on a busy runner a
+  // task just after DOMContentLoaded went unseen (#572).
+  const startup = `window.addEventListener('load', () => requestAnimationFrame(() => setTimeout(() => {
     window.startupStart = performance.now();
     const until = window.startupStart + 280; while (performance.now() < until) {} window.startupDone = true;
-  }, 0));`;
+  }, 0)));`;
   const oneLongTask = (engine, list) => {
     const long = list.filter((f) => !f.pass && /long task/.test(f.label));
     assert.equal(long.length, 1, `${engine}: one long task: ${JSON.stringify(list)}`);
@@ -162,8 +165,9 @@ test('long tasks: WebKit times the main thread with a timer and finds what Chrom
       await page.waitForTimeout(200);
       const list = await checks.jank(page, { since });
       if (engine === 'chromium') {
-        const startupObserved = await page.evaluate(() => window.__fr.longTasks.some((t) => t.t <= window.startupStart && t.t + t.d >= window.startupStart + 279));
-        assert.ok(startupObserved, 'Chromium observed the injected startup task');
+        const { startupStart, longTasks } = await page.evaluate(() => ({ startupStart: window.startupStart, longTasks: window.__fr.longTasks }));
+        const startupObserved = longTasks.some((t) => t.t <= startupStart && t.t + t.d >= startupStart + 279);
+        assert.ok(startupObserved, `Chromium observed the injected startup task at ${startupStart}: ${JSON.stringify(longTasks)}`);
       }
       if (extra) {
         assert.equal(list.filter((f) => !f.pass && /long task/.test(f.label)).length, 2, `${engine}: both page tasks: ${JSON.stringify(list)}`);
