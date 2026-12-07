@@ -9,6 +9,7 @@ import { launchBrowser } from '../lib/browser.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
 import { analyzeFilmstrip, captureTransition, longestSampleGap, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
+import { settle } from '../lib/web.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, 'test/fixtures/filmstrip');
@@ -850,6 +851,53 @@ test('the README demo finds the faint line and the post-settle hop', { timeout: 
     `${JSON.stringify(findings.filter((finding) => finding.detector === 'post-settle-jump'))}\n${demoTrace()}`);
   assert.equal(failing.every((finding) => finding.check === 'contrast' || finding.detector === 'post-settle-jump'), true);
   fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('a step settles on the page, so a busy test process does not move its settle point later', { timeout: 20_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<style>@keyframes in { from { opacity: 0 } to { opacity: 1 } }</style><p style="animation: in 200ms">Fading in</p>');
+    const pending = settle(page);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The test process is held for 800 ms, as on a busy runner (#606). The page settles about 250 ms in.
+    const held = performance.now();
+    while (performance.now() - held < 800);
+    const settled = await pending;
+    const pageNow = await page.evaluate(() => performance.now());
+    assert.ok(Number.isFinite(settled?.at), `settle reports when the page settled: ${JSON.stringify(settled)}`);
+    assert.ok(pageNow - settled.at > 400, `the page settled ${Math.round(pageNow - settled.at)} ms before the held process read it`);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a change after the page settled is a post-settle jump, though the test process learned of the settle late', { timeout: 20_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main><p id="note" style="margin-top: 20px">Collect at the blue door.</p></main>');
+    const { findings } = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'hop',
+      action: async ({ settled }) => {
+        // The page has settled; 300 ms later the note hops 44 px. The test process is held for 700 ms, past the hop,
+        // so the action ends after it (#606): only the page's own clock places the hop after the settle point.
+        const at = await page.evaluate(() => {
+          setTimeout(() => { document.querySelector('#note').style.marginTop = '64px'; }, 300);
+          return { at: performance.now(), documentId: window.__fr?.doc ?? 'untracked' };
+        });
+        settled(page, at);
+        const held = performance.now();
+        while (performance.now() - held < 700);
+      },
+      intervalMs: 100, observationMs: 400, maxWindowMs: 3000,
+    });
+    const jump = findings.find((finding) => finding.detector === 'post-settle-jump');
+    assert.equal(jump?.pass, false, `the hop is a post-settle jump: ${JSON.stringify(jump)}`);
+    assert.equal(jump.geometryDelta, 44);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('a popup window\'s screencast records the popup, not the page that opened it', { timeout: 20_000 }, async () => {
