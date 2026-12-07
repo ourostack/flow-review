@@ -936,6 +936,47 @@ test('a popup window\'s screencast records the popup, not the page that opened i
   }
 });
 
+test('a window opened during a step is spaced for too, so its captures do not push the strip past its slots', { timeout: 30_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main><p>Opener content</p></main>');
+    const context = page.context();
+    context.newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+    // Each capture takes about 130 ms, as a WebKit screenshot can on a busy runner (#607): it holds the page's main
+    // thread for 120 ms, so no frame is drawn meanwhile, and returns a stand-in image. One window's capture fits a 200 ms
+    // slot; two don't.
+    const image = await page.screenshot({ clip: { x: 0, y: 0, width: 8, height: 8 } });
+    const slowCaptures = (p) => {
+      p.screenshot = async () => {
+        await p.evaluate(() => { const end = performance.now() + 120; while (performance.now() < end); });
+        return image;
+      };
+    };
+    slowCaptures(page);
+    context.on('page', slowCaptures);
+    const { record } = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'popup',
+      action: async () => {
+        const popup = page.waitForEvent('popup');
+        await page.evaluate(() => { const w = window.open('', 'preview'); w.document.write('<main><p>Popup content</p></main>'); w.document.close(); });
+        await (await popup).waitForLoadState();
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      },
+      intervalMs: 200, observationMs: 800, maxWindowMs: 3000,
+    });
+    const slots = JSON.stringify(record.frames.map((f) => [f.window, f.scheduledMs, f.sampleTiming?.image?.startMs, f.sampleTiming?.image?.endMs]));
+    assert.ok(record.frames.some((frame) => frame.windowName === 'preview'), 'the popup is captured');
+    assert.ok(record.effectiveIntervalMs >= 400, `two captures of about 130 ms need more than one 200 ms slot: sampled every ${record.effectiveIntervalMs} ms`);
+    assert.deepEqual({ missed: record.missedIntervals, sampleOnly: record.sampleOnlyIntervals }, { missed: 0, sampleOnly: 0 },
+      `every scheduled interval got a screenshot of every window: ${slots}`);
+    assert.ok(record.notices.some((n) => n.includes(`sampled every ${record.effectiveIntervalMs} ms`)), JSON.stringify(record.notices));
+    assert.equal(record.complete, true, JSON.stringify(record.errors));
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a screenshot slower than the interval spaces the strip instead of leaving it incomplete', { timeout: 20_000 }, async () => {
   const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
   try {
