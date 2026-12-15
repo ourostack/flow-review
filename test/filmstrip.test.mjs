@@ -468,6 +468,14 @@ test('the sampler reports blur, scroll and aria-hidden for text under chrome', {
     assert.ok(scrolled && scrolled.backdropBlur >= 48 && scrolled.scrolled === true, JSON.stringify(scrolled));
     const light = (await seen(8, 40)).find((o) => o.text === 'p');
     assert.ok(light && light.backdropBlur < 48, JSON.stringify(light));
+    // A backdrop-filter on a wrapper blurs what is behind the wrapper, never the header and text inside it.
+    await page.setContent(`<!doctype html><body style="margin:0"><div id="s" style="height:300px;overflow:auto;backdrop-filter:blur(60px);-webkit-backdrop-filter:blur(60px)">
+      <header style="position:sticky;top:0;height:60px;background:#fff">Title</header>
+      <p id="t" style="margin:-20px 0 0">Message text</p><div style="height:900px"></div></div></body>`);
+    await page.evaluate(() => { document.getElementById('s').scrollTop = 40; });
+    const { geometry } = await observe(page);
+    const wrapped = geometry.occlusions.find((o) => geometry.elements.find((e) => e.key === o.textKey)?.selector === 'p');
+    assert.ok(wrapped && wrapped.scrolled === true && wrapped.backdropBlur < 48, `a blur on an ancestor of the text does not count: ${JSON.stringify(wrapped)}`);
   } finally {
     await browser.close();
   }
