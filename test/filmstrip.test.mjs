@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -419,6 +419,58 @@ test('chrome occlusion requires painted overlap above text and crops use the nea
   });
   assert.equal(reflow.find((finding) => finding.detector === 'container-content-drift').pass, true,
     'normal in-flow reflow such as an expanded accordion is not transformed separation');
+});
+
+test('chrome over text: heavy glass over scrolled text and decorative text pass; every other overlap stays red', () => {
+  const chrome = { key: 1, selector: 'header', kind: 'chrome', visible: true, rect: { x: 0, y: 0, width: 300, height: 60 } };
+  const text = { key: 2, selector: 'p', kind: 'content', visible: true, text: 'Readable text', rect: { x: 0, y: 30, width: 200, height: 24 }, ancestors: [] };
+  const verdict = (occlusion) => {
+    const geometry = { documentId: 'doc', elements: [chrome, text], occlusions: [{ chromeKey: 1, textKey: 2, coverage: 0.4, box: { x: 0, y: 30, width: 80, height: 20 }, ...occlusion }] };
+    const frame = (index, atMs, phase) => ({ index, window: 0, windowName: 'main', phase, screenshotAtMs: atMs, geometryAtMs: atMs, geometry, image: `frame-${index}.png` });
+    return analyzeFilmstrip({
+      observationWindowMs: 1000,
+      errors: [],
+      frames: [frame(0, 0, 'start'), frame(1, 90, 'transition'), frame(2, 900, 'post-settle')],
+      settleGeometry: [{ window: 0, atMs: 100, geometry }],
+      endpoints: [{ window: 0, atMs: 110, geometry }],
+      complete: true,
+    }).find((finding) => finding.detector === 'chrome-over-text').pass;
+  };
+  assert.equal(verdict({ backdropBlur: 48, scrolled: true }), true, 'text scrolled under heavy glass is not flagged');
+  assert.equal(verdict({ backdropBlur: 80, scrolled: true }), true, 'blur above the threshold is not flagged');
+  assert.equal(verdict({ backdropBlur: 0, scrolled: false, decorative: true }), true, 'aria-hidden decorative text is not flagged');
+  assert.equal(verdict({ backdropBlur: 0, scrolled: true }), false, 'an opaque header over scrolled text stays red');
+  assert.equal(verdict({ backdropBlur: 47, scrolled: true }), false, 'a lightly blurred header over scrolled text stays red');
+  assert.equal(verdict({ backdropBlur: 80, scrolled: false }), false, 'heavy glass over text at rest (scrollTop 0) stays red');
+});
+
+test('the sampler reports blur, scroll and aria-hidden for text under chrome', { timeout: 20_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    const html = (blur) => `<!doctype html><body style="margin:0"><div id="s" style="height:300px;overflow:auto">
+      <header style="position:sticky;top:0;height:60px;background:rgba(255,255,255,.5);backdrop-filter:blur(${blur}px);-webkit-backdrop-filter:blur(${blur}px)">Title</header>
+      <p id="t" style="margin:-20px 0 0">Message text</p><a id="d" aria-hidden="true" style="display:block">29:00</a>
+      <div style="height:900px"></div></div></body>`;
+    const seen = async (blur, scrollTop) => {
+      await page.setContent(html(blur));
+      await page.evaluate((top) => {
+        document.getElementById('s').scrollTop = top;
+      }, scrollTop);
+      const { geometry } = await observe(page);
+      const byKey = new Map(geometry.elements.map((e) => [e.key, e]));
+      return geometry.occlusions.map((o) => ({ ...o, text: byKey.get(o.textKey)?.selector }));
+    };
+    const heavy = (await seen(60, 0)).find((o) => o.text === 'p');
+    assert.ok(heavy && heavy.backdropBlur >= 48 && heavy.scrolled === false, JSON.stringify(heavy));
+    const scrolled = (await seen(60, 40)).find((o) => o.text === 'p');
+    assert.ok(scrolled && scrolled.backdropBlur >= 48 && scrolled.scrolled === true, JSON.stringify(scrolled));
+    const light = (await seen(8, 40)).find((o) => o.text === 'p');
+    assert.ok(light && light.backdropBlur < 48, JSON.stringify(light));
+  } finally {
+    await browser.close();
+  }
 });
 
 test('frame-rate geometry detects a one-frame off-grid resting edge and inputless subpixel drift', () => {
