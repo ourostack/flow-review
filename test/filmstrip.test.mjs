@@ -442,6 +442,11 @@ test('chrome over text: heavy glass over scrolled text and decorative text pass;
   assert.equal(verdict({ backdropBlur: 0, scrolled: true }), false, 'an opaque header over scrolled text stays red');
   assert.equal(verdict({ backdropBlur: 47, scrolled: true }), false, 'a lightly blurred header over scrolled text stays red');
   assert.equal(verdict({ backdropBlur: 80, scrolled: false }), false, 'heavy glass over text at rest (scrollTop 0) stays red');
+  assert.equal(verdict({ backdropBlur: 20, scrolled: true, lineHeight: 17 }), true, '20px glass over a 17px scrolled line washes it out');
+  assert.equal(verdict({ backdropBlur: 20, scrolled: false, lineHeight: 17 }), false, 'the same glass over a 17px line at rest stays red');
+  assert.equal(verdict({ backdropBlur: 12, scrolled: true, lineHeight: 17 }), false, 'a blur shorter than the line stays red');
+  assert.equal(verdict({ backdropBlur: 0, scrolled: true, lineHeight: 17 }), false, 'opaque chrome with no blur stays red');
+  assert.equal(verdict({ backdropBlur: 47, scrolled: true, lineHeight: 60 }), false, 'a tall line is held to the 48px cap');
 });
 
 test('the sampler reports blur, scroll and aria-hidden for text under chrome', { timeout: 20_000 }, async () => {
@@ -465,7 +470,7 @@ test('the sampler reports blur, scroll and aria-hidden for text under chrome', {
     const heavy = (await seen(60, 0)).find((o) => o.text === 'p');
     assert.ok(heavy && heavy.backdropBlur >= 48 && heavy.scrolled === false, JSON.stringify(heavy));
     const scrolled = (await seen(60, 40)).find((o) => o.text === 'p');
-    assert.ok(scrolled && scrolled.backdropBlur >= 48 && scrolled.scrolled === true, JSON.stringify(scrolled));
+    assert.ok(scrolled && scrolled.backdropBlur >= 48 && scrolled.scrolled === true && scrolled.lineHeight > 0, JSON.stringify(scrolled));
     const light = (await seen(8, 40)).find((o) => o.text === 'p');
     assert.ok(light && light.backdropBlur < 48, JSON.stringify(light));
     // A backdrop-filter on a wrapper blurs what is behind the wrapper, never the header and text inside it.
