@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { sink, writeJsonTo, writeJsonFile, writeJsonLines } from '../lib/json-file.mjs';
+import { sink, writeAll, writeJsonTo, writeJsonFile, writeJsonLines } from '../lib/json-file.mjs';
 
 const same = (value) => {
   const pieces = [];
@@ -45,4 +45,17 @@ test('files are written as JSON.stringify and a line per finding would write the
   writeJsonLines(lines, []);
   assert.equal(fs.readFileSync(lines, 'utf8'), '');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('sparse arrays write null for holes, as JSON.stringify does', () => {
+  // eslint-disable-next-line no-sparse-arrays
+  same({ a: [, 1, , ], b: [[, 'x']] });
+});
+
+test('writeAll retries a short write, keeping multi-byte text whole, and fails when no progress is made', () => {
+  const got = [];
+  const short = (fd, bytes, at, len) => { const n = Math.min(len, 2); got.push(...bytes.subarray(at, at + n)); return n; };
+  writeAll(1, 'a\u00e9\u2603z', short);
+  assert.equal(Buffer.from(got).toString('utf8'), 'a\u00e9\u2603z');
+  assert.throws(() => writeAll(1, 'abc', () => 0), /no progress/);
 });
