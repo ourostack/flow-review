@@ -345,7 +345,7 @@ test("a constraint the calibration can't bring to its factor is refused after it
 test('a harness lifts the constraint for its own unconstrained timings and puts it back as calibrated', { timeout: 120_000 }, async () => {
   const file = path.join(scratch, 'lift.jsonl');
   fs.rmSync(file, { force: true });
-  const { iterations } = baseline(100);
+  const { iterations } = baseline(350);
   const run = launchConstrained(process.execPath, [fixture('lift.mjs'), String(iterations), file, '16'], { retryBurst: false, overrides: { memoryMB: 0, network: { latencyMs: 0, downKbps: 0, upKbps: 0 } }, log: null });
   await assert.rejects(run.lift(), /only while the command runs/, 'not before ready');
   await run.ready;
