@@ -344,31 +344,34 @@ test("a constraint the calibration can't bring to its factor is refused after it
 
 test('a harness lifts the constraint for its own unconstrained timings and puts it back as calibrated', { timeout: 120_000 }, async () => {
   const file = path.join(scratch, 'lift.jsonl');
-  fs.rmSync(file, { force: true });
+  for (const f of [file, `${file}.stop`]) fs.rmSync(f, { force: true });
   const { iterations } = baseline(350);
-  const run = launchConstrained(process.execPath, [fixture('lift.mjs'), String(iterations), file, '16'], { retryBurst: false, overrides: { memoryMB: 0, network: { latencyMs: 0, downKbps: 0, upKbps: 0 } }, log: null });
+  const run = launchConstrained(process.execPath, [fixture('lift.mjs'), String(iterations), file, '60'], { retryBurst: false, overrides: { memoryMB: 0, network: { latencyMs: 0, downKbps: 0, upKbps: 0 } }, log: null });
   await assert.rejects(run.lift(), /only while the command runs/, 'not before ready');
   await run.ready;
   const lines = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-  const after = async (n) => { while (lines().length < n) await new Promise((r) => setTimeout(r, 50)); return lines().length; };
-  // Each switch's first timing may straddle it, so it is left out.
-  const c1 = await after(4);
-  assert.deepEqual(await run.lift(), { lifted: true });
-  assert.deepEqual(await run.lift(), { lifted: true }, 'lifting a lifted run changes nothing');
-  const l0 = lines().length + 1;
-  const l1 = await after(l0 + 4);
-  assert.deepEqual(await run.restore(), { lifted: false });
-  assert.deepEqual(await run.restore(), { lifted: false }, 'restoring a constrained run changes nothing');
-  const r0 = lines().length + 1;
+  // The next timing that starts after now: the one under way may straddle a switch, so it is left out.
+  const nextTiming = async () => { const k = lines().length + 1; while (lines().length <= k) await new Promise((r) => setTimeout(r, 50)); return lines()[k].ms; };
+  // Lifted and constrained turn about, and the fastest of each counts: a busy runner only ever adds time, and one busy
+  // stretch covers a turn or two, where it used to cover the only lifted one and read as a weaker constraint (#217).
+  const free = [];
+  const constrained = [];
+  for (let round = 0; round < 4; round++) {
+    assert.deepEqual(await run.lift(), { lifted: true });
+    if (round === 0) assert.deepEqual(await run.lift(), { lifted: true }, 'lifting a lifted run changes nothing');
+    free.push(await nextTiming());
+    assert.deepEqual(await run.restore(), { lifted: false });
+    if (round === 0) assert.deepEqual(await run.restore(), { lifted: false }, 'restoring a constrained run changes nothing');
+    constrained.push(await nextTiming());
+  }
+  fs.writeFileSync(`${file}.stop`, '');
   const summary = await run.done;
   assert.equal(summary.cpu.burst.attempts, 1, 'a strict successful run also measures short tasks once');
-  const all = lines();
-  const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  const constrained = median([...all.slice(1, c1), ...all.slice(r0)].map((x) => x.ms));
-  const free = median(all.slice(l0, l1).map((x) => x.ms));
-  console.log(`lifted ${free.toFixed(0)} ms, constrained ${constrained.toFixed(0)} ms (${(constrained / free).toFixed(2)}×); ${describe(summary)}`);
-  assert.ok(constrained / free > 2.5 && constrained / free < 8, `the constraint lifted and put back: ${(constrained / free).toFixed(2)}×`);
-  assert.equal(summary.cpu.lifted.length, 1, 'one lifted interval, though lift was called twice');
+  const factor = Math.min(...constrained) / Math.min(...free);
+  const each = (xs) => xs.map((x) => x.toFixed(0)).join(', ');
+  console.log(`lifted ${each(free)} ms, constrained ${each(constrained)} ms (${factor.toFixed(2)}×); ${describe(summary)}`);
+  assert.ok(factor > 2.5 && factor < 8, `the constraint lifted and put back: ${factor.toFixed(2)}×`);
+  assert.equal(summary.cpu.lifted.length, 4, 'one lifted interval a round, though the first lift was called twice');
   assert.ok(summary.cpu.lifted[0].from < summary.cpu.lifted[0].to);
   assert.deepEqual(validate('constrained', summary), []);
   await assert.rejects(run.restore(), /only while the command runs/, 'not after done');
