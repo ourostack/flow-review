@@ -522,22 +522,31 @@ test('a page opened during the step is sampled between screenshots too', { timeo
 test('what a page shows between screenshots is judged though the step then leaves it', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  const server = http.createServer((request, response) => {
+    const name = request.url.slice(1);
+    response.setHeader('content-type', 'text/html');
+    response.end(name === 'Defect'
+      ? fs.readFileSync(path.join(fixture, 'site/frame-rate.html'), 'utf8')
+      : `<!doctype html><title>${name}</title><main><p>${name} page</p><svg><text y="20">Drawn</text></svg></main>`);
+  }).listen(0, '127.0.0.1');
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 240 }, deviceScaleFactor: 1 });
     await page.context().addInitScript(PAGE_SCRIPT);
     page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
-    const named = (name) => `data:text/html,${encodeURIComponent(`<title>${name}</title><main><p>${name} page</p></main>`)}`;
+    // Each page is on another site than the one before, so the browser can move to another process between them.
+    await once(server, 'listening');
+    const url = (host, name) => `http://${host}:${server.address().port}/${name}`;
     // Twice on one page: a second step is told of its own pages, not the first's.
     for (const step of ['first', 'second']) {
-      await page.goto(`data:text/html,${encodeURIComponent(fs.readFileSync(path.join(fixture, 'site/frame-rate.html'), 'utf8'))}`);
+      await page.goto(url('127.0.0.1', 'Defect'));
       const { record, findings, transitionError } = await captureTransition({
         // No screenshot is due before the last page is up.
         page, browser, outDir: incompleteScratch, step: `left-${step}`, intervalMs: 20_000, observationMs: 100, maxWindowMs: 60_000,
         action: async () => {
           await page.evaluate(() => window.runTransition(true));
-          await page.goto(named('Middle'));
+          await page.goto(url('localhost', 'Middle'));
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
-          await page.goto(named('Last'));
+          await page.goto(url('127.0.0.1', 'Last'));
         },
       });
       assert.equal(transitionError, undefined);
@@ -546,13 +555,33 @@ test('what a page shows between screenshots is judged though the step then leave
       assert.equal(offGrid?.pass, false, `${step}: the defect in the page that was left is found: ${JSON.stringify(offGrid)}, ${record.geometrySamples.length} samples`);
       const middle = record.geometrySamples.filter((sample) => /Middle page/.test(texts(sample)));
       assert.ok(middle.length, `${step}: a page no screenshot was taken of is judged too`);
+      const drawn = middle.flatMap((sample) => sample.geometry.elements).find((element) => element.label === 'Drawn');
+      assert.ok(Number.isNaN(drawn?.layoutRect.x), `${step}: a value JSON has no word for comes through as it was: ${JSON.stringify(drawn)}`);
       const last = record.settleGeometry[0].atMs;
       assert.ok(middle.every((sample) => sample.atMs > 0 && sample.atMs <= last), `${step}: at the time it was up: ${middle.map((sample) => sample.atMs)} of ${last}`);
     }
   } finally {
+    server.close();
     await browser.close();
     fs.rmSync(incompleteScratch, { recursive: true, force: true });
   }
+});
+
+test('a finding on a page no screenshot was taken of says which page it was', () => {
+  const geometry = (x) => ({
+    documentId: 'left', viewport: { width: 390, height: 240 }, devicePixelRatio: 1, inputSequence: 0, scroll: { x: 0, y: 0 }, occlusions: [],
+    elements: [{ key: 'card', selector: '#card', label: 'Card', visible: true, runningAnimations: 0, rect: { x, y: 0, width: 100, height: 40 }, layoutRect: { x, y: 0, width: 100, height: 40 } }],
+  });
+  const findings = analyzeFilmstrip({
+    frames: [{ index: 0, window: 0, windowName: 'window-1', screenshotAtMs: 900, geometryAtMs: 900, geometry: { ...geometry(0), documentId: 'last' } }],
+    geometrySamples: [10, 10.5].map((x, i) => ({ atMs: 100 + i * 16, window: 0, geometry: geometry(x) })),
+    sampledPages: new Map([['left', 'http://localhost/Middle']]),
+    errors: [], notices: [], endpoints: [], settleGeometry: [], missedIntervals: 0,
+  });
+  const drift = findings.find((finding) => finding.detector === 'inputless-subpixel-drift');
+  assert.equal(drift?.pass, false, JSON.stringify(findings));
+  assert.match(drift.measured, /\(on http:\/\/localhost\/Middle, which was left before a screenshot of it\)$/);
+  assert.deepEqual([drift.frame, drift.window, drift.sampleAtMs], [undefined, 'window-1', 116]);
 });
 
 test('a slow geometry sample does not make the sampler skip the frames after it', { timeout: 20_000 }, async () => {
