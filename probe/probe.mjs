@@ -11,6 +11,7 @@ const pages = {
   raf: page1(`const f=()=>{requestAnimationFrame(f)};f()`),
   loop: page1(`document.body.animate([{opacity:.9},{opacity:1}],{duration:1000,iterations:Infinity})`),
   vt: page1('', 'document.startViewTransition(()=>{go()})'),
+  iframe: page1().replace('</button>','</button><iframe src="'+'/raf'+'"></iframe>'),
   fetchclick: page1('', `fetch('/slow').then(go)`),
 };
 const server = http.createServer((q, s) => {
@@ -24,29 +25,37 @@ const port = server.address().port;
 const A = `http://127.0.0.1:${port}/`, B = `http://localhost:${port}/`;
 const STATE = `JSON.stringify({now:+performance.now().toFixed(1),tl:+(document.timeline.currentTime??-1).toFixed(1),ct:window.an?+(+an.currentTime).toFixed(1):null,ps:window.an?.playState})`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const advance = (ms) => async (page) => { const done = new Promise((r) => { const t = setInterval(async () => { if ((await page.eval('performance.now()')) >= page.goal - 1) { clearInterval(t); r(); } }, 50); }); page.goal = (await page.eval('performance.now()')) + ms; await page.cdp('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: ms }); await done; };
 const cases = [
-  ['plain', [A + 'plain'], 0], ['two navigations, same origin', [A + 'plain', A + 'raf'], 0], ['two navigations, other site', [A + 'plain', B + 'plain'], 0],
-  ['three navigations', [A + 'plain', B + 'plain', A + 'loop'], 0],
-  ['sse, 25 ms pause', [A + 'sse'], 25], ['busy', [A + 'busy'], 0], ['busy click', [A + 'busyclick'], 0], ['raf', [A + 'raf'], 25], ['loop', [A + 'loop'], 25],
-  ['view transition', [A + 'vt'], 25], ['fetch then animate', [A + 'fetchclick'], 25], ['long settle', [A + 'plain'], 25, 300], ['idle 3 s before click', [A + 'plain'], 0, 0, 3000],
-  ['goto after 200 frames', [A + 'plain', 'settle', A + 'raf'], 25], ['reload', [A + 'plain', 'reload'], 0],
+  ['virtual clock moved 500 ms without a frame', [A + 'plain'], advance(500)],
+  ['virtual clock moved 500 ms, then 5 frames', [A + 'plain'], async (page) => { await advance(500)(page); await page.settle(5); }],
+  ['virtual clock moved 500 ms before goto', ['before', A + 'plain']],
+  ['idle 3 s', [A + 'plain'], () => sleep(3000)],
+  ['idle 3 s, sse', [A + 'sse'], () => sleep(3000)],
+  ['screenshot before click', [A + 'plain'], (page) => Promise.race([page.cdp('Page.captureScreenshot', {}).catch((e) => console.log(e.message)), sleep(3000)])],
+  ['goto after 100 frames', [A + 'plain', 'settle', A + 'raf']],
+  ['goto other site after 100 frames', [A + 'plain', 'settle', B + 'raf']],
+  ['reload', [A + 'plain', 'reload']],
+  ['second click', [A + 'plain'], async (page) => { await page.click(50, 50); await page.settle(40); await page.eval('window.an=undefined;0'); }],
+  ['resize before click', [A + 'plain'], (page) => page.cdp('Emulation.setDeviceMetricsOverride', { width: 500, height: 400, deviceScaleFactor: 1, mobile: false })],
+  ['iframe', [A + 'iframe']],
 ];
-for (const [name, urls, pause, settle = 0, idle = 0] of cases) {
-  const page = await launch({ bin, width: 1440, height: 900, policy: 'advance' });
+for (const [name, urls, prep] of cases) {
+  const page = await launch({ bin, width: 400, height: 300, policy: 'advance' });
   const run = (async () => {
     for (const u of urls) {
-      if (u === 'settle') await page.settle(200);
+      if (u === 'settle') await page.settle(100);
+      else if (u === 'before') await advance(500)(page);
       else if (u === 'reload') { await page.cdp('Page.reload', {}); await page.settle(); }
       else await page.goto(u);
     }
-    if (settle) await page.settle(settle);
-    if (idle) await sleep(idle);
+    if (prep) await prep(page);
     const before = await page.eval(STATE);
     await page.click(50, 50);
     const seen = [];
-    await page.record(70, async () => { seen.push(JSON.parse(await page.eval(STATE))); if (pause) await sleep(pause); });
+    await page.record(45, async () => { seen.push(JSON.parse(await page.eval(STATE))); });
     const made = seen.findIndex((s) => s.ct !== null), first = seen.findIndex((s) => s.ct > 0);
-    console.log(`CASE ${name}: before ${before}; animation at frame ${made}, moves at frame ${first}; lag then ${JSON.stringify(seen[0])} last ${JSON.stringify(seen.at(-1))}`);
+    console.log(`CASE ${name}: before ${before}; animation at frame ${made}, moves at frame ${first}; ${JSON.stringify([seen[0], seen[1], seen[Math.max(first, 0)], seen.at(-1)])}`);
   })();
   try { await Promise.race([run, sleep(40000).then(() => { throw new Error('timed out'); })]); } catch (e) { console.log(`CASE ${name}: ERR ${e.message}`); }
   run.catch(() => {});
