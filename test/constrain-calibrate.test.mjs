@@ -81,13 +81,15 @@ test("a median's error grows with the pairs' scatter and shrinks with their numb
   assert.ok(medianError([3, 4, 5, 3, 4, 5, 3, 4, 5]) < loose, 'more pairs, a more precise median');
 });
 
-test('a measurement takes three pairs, more while they scatter, and at most nine', () => {
+test('a measurement takes three pairs, more while they scatter, and at most fifteen', () => {
   const precision = 0.025;
   assert.equal(enoughPairs([4, 4.02], { precision }), false, 'never fewer than three');
   assert.equal(enoughPairs([4, 4.02, 3.98], { precision }), true, 'three that agree are enough');
   assert.equal(enoughPairs([3, 4, 5.5], { precision }), false, 'three that scatter are not');
   assert.equal(enoughPairs([3, 4, 4.05], { precision }), false, 'nor three of which two agree and one is far off');
-  assert.equal(enoughPairs([3, 4, 5.5, 3.1, 6, 2.8, 4.4, 5, 3.3], { precision }), true, 'nine is the most');
+  const wild = [3, 4, 5.5, 3.1, 6, 2.8, 4.4, 5, 3.3, 5.8, 2.9, 4.1, 5.2, 3.4, 4.6];
+  assert.equal(enoughPairs(wild.slice(0, 14), { precision }), false, 'nor fourteen that scatter as much');
+  assert.equal(enoughPairs(wild, { precision }), true, 'fifteen is the most');
 });
 
 test('4× ±10% is 3.6× to 4.4×, both ends included', () => {

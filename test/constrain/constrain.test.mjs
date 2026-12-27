@@ -197,7 +197,7 @@ test('pages: DevTools throttles CPU about 4× and slows the network', async (t) 
         const r = await constrainPage(page, settings, { calibrate: true });
         console.log(`a Playwright page: ${r.cpu.achieved}× (${r.cpu.baselineMs} ms -> ${r.cpu.constrainedMs} ms; pairs ${r.cpu.factors.join(', ')})`);
         assert.equal(r.cpu.rate, 4);
-        assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×`);
+        assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
         const ms = await fetchMs(page);
         assert.ok(ms >= 290, `a fetch took ${ms.toFixed(0)} ms under 300 ms of latency`);
         const inTree = await constrainPage(await b.newPage(), { ...settings, tree: { cpu: 'duty-cycle' } });
@@ -224,7 +224,7 @@ test('pages: DevTools throttles CPU about 4× and slows the network', async (t) 
           const r = handle.applied.find((a) => a.url.startsWith(url));
           assert.ok(r, `the page at ${url} was constrained: ${JSON.stringify(handle.applied.map((a) => a.url))}`);
           console.log(`a page on its debugging port: ${r.cpu.achieved}× (${r.cpu.baselineMs} ms -> ${r.cpu.constrainedMs} ms; pairs ${r.cpu.factors.join(', ')})`);
-          assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×`);
+          assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
           const ms = await fetchMs(page);
           assert.ok(ms >= 290, `a fetch took ${ms.toFixed(0)} ms under 300 ms of latency`);
         } finally { await handle.close(); }
@@ -263,8 +263,9 @@ test('flow-review constrain: the whole tree runs about 4× slower, proven by mea
     assert.ok(summary.cpu.achieved >= 3.6 && summary.cpu.achieved <= 4.4, `measured ${summary.cpu.achieved}×, not within 4× ±10%`);
     assert.equal(summary.cpu.calibration.length, summary.cpu.corrections + 1, 'every measurement is in the summary');
     assert.equal(summary.cpu.calibration.at(-1).achieved, summary.cpu.achieved, 'and the last is the factor reported');
-    assert.ok(summary.cpu.factors.length >= 3 && summary.cpu.factors.length <= 9, `three to nine pairs a measurement: ${summary.cpu.factors.length}`);
+    assert.ok(summary.cpu.factors.length >= 3 && summary.cpu.factors.length <= 15, `three to fifteen pairs a measurement: ${summary.cpu.factors.length}`);
     assert.equal(summary.cpu.burst.within, true);
+    assert.ok(summary.cpu.burst.rounds >= 4 && summary.cpu.burst.rounds <= 20, `four to twenty rounds of short tasks: ${summary.cpu.burst.rounds}`);
     assert.ok(summary.cpu.burst.achieved >= 3 && summary.cpu.burst.achieved <= 5, `10 ms tasks measured ${summary.cpu.burst.achieved}×`);
     assert.equal(summary.cpu.dutyCycle, true, 'every CPU mechanism has a duty cycle, so short tasks are slowed from their start');
     assert.equal(summary.ok, true);
