@@ -1,0 +1,46 @@
+name: probe-released
+on:
+  push:
+    branches: ['probe/released-**']
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { version: ['v0.6.18', 'v0.6.17'], load: [0, 24], n: [1, 2, 3] } }
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: A step that leaves a page with a one-frame defect, on WebKit, with the installed release
+        run: |
+          set -euo pipefail
+          npm init -y > /dev/null
+          npm install --save-dev "github:ourostack/flow-review#${{ matrix.version }}" > /dev/null
+          npx playwright install --with-deps webkit > /dev/null 2>&1
+          mkdir -p flows site
+          cat > site/index.html <<'H'
+          <!doctype html><html lang="en"><title>One</title><meta name="viewport" content="width=device-width"><style>#pill{position:absolute;left:40px;top:200px;width:120px;height:48px;padding:0;border:0}</style>
+          <main><h1>One</h1><button id="pill">Open two</button></main>
+          <script>pill.onclick = () => { requestAnimationFrame(() => { pill.style.transform = 'translateX(0.25px)'; requestAnimationFrame(() => { pill.style.transform = 'none'; setTimeout(() => { location.href = 'two.html'; }, 80); }); }); };</script></html>
+          H
+          echo '<!doctype html><html lang="en"><title>Two</title><style>@keyframes t{to{transform:rotate(1turn)}}i{display:inline-block;animation:t 1s linear infinite}</style><main><h1>Two</h1><i aria-hidden="true">.</i><p id="p" role="status"></p></main><script>setTimeout(()=>{p.textContent="Ready"},2500)</script></html>' > site/two.html
+          cat > flows/open.flow.ts <<'F'
+          import { defineFlow } from '@ourostack/flow-review';
+          export default defineFlow({
+            name: 'Open', surface: 'web',
+            app: { start: 'python3 -m http.server 5400 --directory site', url: 'http://127.0.0.1:5400/' },
+            matrix: { viewports: ['390x844'], themes: ['light'], reducedMotion: [false] },
+            steps: [{ goto: '/' }, { act: { role: 'button', name: 'Open two', verb: 'click' }, expect: { text: 'Ready' } }],
+          });
+          F
+          for i in $(seq ${{ matrix.load }}); do (while :; do :; done) & done
+          for i in $(seq 20); do
+            npx flow-review run --engine webkit --filmstrip --fail-on step > out.txt 2>&1 || tail -3 out.txt
+            node -e "
+              const fs=require('fs'), W='RESULT ${{ matrix.version }} ${{ matrix.load }}';
+              for (const f of JSON.parse(fs.readFileSync('report/report.json')).filmstrips??[]) console.log(W, 'STRIP', f.step, 'complete='+f.complete, 'missed='+f.missedIntervals, JSON.stringify(f.errors));
+              const found=fs.readFileSync('report/findings.jsonl','utf8').trim().split('\n').map(JSON.parse).filter(f=>f.detector==='off-device-pixel-grid'&&!f.pass);
+              console.log(W, 'DEFECT', found.length?'found':'missed', JSON.stringify(found[0]?.measured));"
+          done
+          kill $(jobs -p) 2>/dev/null || true
