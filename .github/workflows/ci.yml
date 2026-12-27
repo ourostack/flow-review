@@ -258,7 +258,7 @@ jobs:
   # The one check a bot or person's pull request waits on: green only when every job above passed.
   ci-ok:
     if: always()
-    needs: [test, webkit-mac, constrain, action, action-msedge, merge, merge-cancelled-shard]
+    needs: [test, node, webkit-mac, constrain, action, action-msedge, merge, merge-cancelled-shard]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

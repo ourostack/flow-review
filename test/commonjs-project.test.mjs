@@ -22,11 +22,13 @@ const FILES = {
   'requires-module.flow.ts': `const { name } = require("./module.mjs");\nmodule.exports = ${flow('name as string')};`,
   'module.mjs': 'export const name = "a module that CommonJS requires";',
   'requires-unsaid.flow.js': `const { name } = require("./name.ts");\nmodule.exports = ${flow('name')};`,
+  'requires-again.flow.js': `require("./name.ts");\ndelete require.cache[require.resolve("./name.ts")];\nmodule.exports = ${flow('require("./name.ts").name')};`,
   'cache.flow.ts': `import app from "./app.js";\nexport default ${flow('app.name')};`,
   'app.js': 'module.exports = { name: `an app that reads require.cache: ${Object.keys(require.cache).includes(__filename)}` };',
   // Requiring name.ts takes a load hook, which must be gone again before app.js loads.
   'cache-later.flow.ts': `import "./requires-unsaid.js";\nconst { default: app } = await import("./app.js");\nexport default ${flow('app.name')};`,
   'requires-unsaid.js': 'require("./name.ts");',
+  'cache-itself.flow.ts': `const name: string = \`a flow that reads require.cache: ${"${Object.keys(require.cache).includes(__filename)}"}\`;\nmodule.exports = ${flow('name')};`,
 };
 
 const PLACES = {
@@ -54,6 +56,10 @@ for (const [place, install] of Object.entries(PLACES)) for (const type of ['comm
         assert.doesNotMatch(r.stderr, /Warning/, name);
         assert.doesNotMatch(r.stdout, /require\.cache: false/, name);
       }
+      // A project's own loader, given to Node, is a load hook too.
+      fs.writeFileSync(path.join(project, 'loader.mjs'), 'import module from "node:module";\nmodule.registerHooks({ load: (url, context, next) => next(url, context) });');
+      const r = spawnSync(process.execPath, ['--import', './loader.mjs', bin, 'validate', 'flows/commonjs.flow.ts'], { cwd: project, encoding: 'utf8' });
+      assert.equal(r.status, 0, `with a loader: ${r.stderr}`);
     } finally {
       fs.rmSync(project, { recursive: true, force: true });
     }
