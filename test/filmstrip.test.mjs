@@ -1047,7 +1047,7 @@ test('opt-in run emits a standalone complete packet and records real defects and
     'normal accordion content reflow is not misclassified as visual separation');
   assert.ok(report.filmstrips.length > 0, 'transitions produce filmstrips without a rubric');
   const incomplete = report.filmstrips.filter((strip) => !strip.complete);
-  assert.deepEqual(incomplete.map(({ step, errors, missedIntervals, truncated }) => ({ step, errors, missedIntervals, truncated })),
+  assert.deepEqual(incomplete.map(({ step, errors, missedIntervals, truncated, notices }) => ({ step, errors, missedIntervals, truncated, notices })),
     [], 'all captured transitions are complete');
   assert.ok(report.filmstrips.some((strip) => strip.step === 'popup-continue' && strip.frames.some((frame) => frame.windowName === 'filmstrip-preview')), 'a declared journey step runs in the named popup');
   assert.ok(findings.some((f) => f.step === 'popup-done' && f.check === 'step' && f.pass), 'the named popup journey reaches its expected result');
