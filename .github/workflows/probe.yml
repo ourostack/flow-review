@@ -34,7 +34,7 @@ jobs:
         run: |
           end=$((SECONDS + 1800)); i=0
           while [ $SECONDS -lt $end ]; do i=$((i+1))
-            node --test --test-reporter=tap --test-name-pattern="DevTools throttles|whole tree runs|a harness lifts|other CPU mechanism|lets short tasks|can't bring" test/constrain/constrain.test.mjs > out.txt 2>&1 || true
+            node --test --test-reporter=tap --test-name-pattern="DevTools throttles|whole tree runs|a harness lifts|other CPU mechanism|lets short tasks|can't bring|readings scatter" test/constrain/constrain.test.mjs > out.txt 2>&1 || true
             grep -E '^(not )?ok ' out.txt | grep -v SKIP | sed "s/^/RESULT $i /"
             if grep -q '^not ok' out.txt; then grep -E "error:|not allowed|didn't run|page measured|lifted .*ms|page: |port: |measured" out.txt | cut -c1-600 | sed "s/^/DETAIL $i /"; fi
           done
