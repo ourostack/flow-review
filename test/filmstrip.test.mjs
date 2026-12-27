@@ -188,6 +188,8 @@ function navigateDuringCaptures(page, urls, when) {
     const done = open;
     opened = new Promise((resolve) => { open = resolve; });
     opening = page.goto(url).then(done);
+    // A page that closes first is told of by the capture that waits for it.
+    opening.catch(() => {});
     return bytes;
   };
   return pictures;
@@ -1292,7 +1294,8 @@ test('CDP boot capture starts with app startup and continues a named-window jour
   assert.ok(boot && boot.complete && boot.packetComplete, 'app boot packet is complete');
   assert.ok(boot.bootAttachDelayMs >= 0, 'attach delay from app process launch is explicit');
   assert.ok(boot.frames.some((frame) => frame.url === 'about:blank'), 'boot starts before app navigation');
-  assert.ok(boot.frames.some((frame) => frame.url.endsWith('/boot.html') && frame.windowName === 'boot-preview'), 'the named app page is sampled while booting');
+  assert.ok(boot.frames.some((frame) => frame.url.endsWith('/boot.html') && frame.windowName === 'boot-preview'),
+    `the named app page is sampled while booting: ${JSON.stringify({ frames: boot.frames.map((frame) => [frame.windowName, frame.url, frame.screenshotAtMs, frame.pageTimeMs]), notices: boot.notices })}`);
   assert.ok(report.filmstrips.some((strip) => strip.step === 'boot-action' && strip.frames.some((frame) => frame.windowName === 'boot-preview')));
   const findings = fs.readFileSync(path.join(cdpScratch, 'findings.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.ok(findings.some((finding) => finding.step === 'boot-done' && finding.check === 'step' && finding.pass));
@@ -1383,7 +1386,7 @@ test('a screencast picture is matched with the page that had painted when it was
   const open = (documentId, url, receivedAt, paintedAt) => noteOpenedPage(pages, { url, receivedAt, opened: documentId && { documentId, loadedUrl: url, paintedAt } });
   const shown = (at, receivedAt = at) => pageShown(pages, { at, receivedAt })?.documentId ?? null;
   open('b', 'http://x/b', 100, 160);
-  assert.deepEqual([90, 140, 155, 200].map((at) => shown(at)), ['a', 'a', 'b', 'b'], 'the page before stays on screen until the next has painted');
+  assert.deepEqual([90, 140, 157, 160, 200].map((at) => shown(at)), ['a', 'a', 'a', 'b', 'b'], 'the page before stays on screen until the next has painted');
   open('b', 'http://x/b#moved', 210, 160);
   assert.equal(pages.length, 2, 'a move within a page is not another page');
   open(null, 'http://x/c', 300);
