@@ -519,6 +519,42 @@ test('a page opened during the step is sampled between screenshots too', { timeo
   }
 });
 
+test('what a page shows between screenshots is judged though the step then leaves it', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 240 }, deviceScaleFactor: 1 });
+    await page.context().addInitScript(PAGE_SCRIPT);
+    page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+    const named = (name) => `data:text/html,${encodeURIComponent(`<title>${name}</title><main><p>${name} page</p></main>`)}`;
+    // Twice on one page: a second step is told of its own pages, not the first's.
+    for (const step of ['first', 'second']) {
+      await page.goto(`data:text/html,${encodeURIComponent(fs.readFileSync(path.join(fixture, 'site/frame-rate.html'), 'utf8'))}`);
+      const { record, findings, transitionError } = await captureTransition({
+        // No screenshot is due before the last page is up.
+        page, browser, outDir: incompleteScratch, step: `left-${step}`, intervalMs: 20_000, observationMs: 100, maxWindowMs: 60_000,
+        action: async () => {
+          await page.evaluate(() => window.runTransition(true));
+          await page.goto(named('Middle'));
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+          await page.goto(named('Last'));
+        },
+      });
+      assert.equal(transitionError, undefined);
+      const texts = (sample) => sample.geometry.elements.map((element) => element.label).join(' ');
+      const offGrid = findings.find((finding) => finding.detector === 'off-device-pixel-grid');
+      assert.equal(offGrid?.pass, false, `${step}: the defect in the page that was left is found: ${JSON.stringify(offGrid)}, ${record.geometrySamples.length} samples`);
+      const middle = record.geometrySamples.filter((sample) => /Middle page/.test(texts(sample)));
+      assert.ok(middle.length, `${step}: a page no screenshot was taken of is judged too`);
+      const last = record.settleGeometry[0].atMs;
+      assert.ok(middle.every((sample) => sample.atMs > 0 && sample.atMs <= last), `${step}: at the time it was up: ${middle.map((sample) => sample.atMs)} of ${last}`);
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(incompleteScratch, { recursive: true, force: true });
+  }
+});
+
 test('a slow geometry sample does not make the sampler skip the frames after it', { timeout: 20_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
