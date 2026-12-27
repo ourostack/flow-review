@@ -1,0 +1,26 @@
+name: probe-released
+on:
+  push:
+    branches: ['probe/released-**']
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { version: ['v0.6.17', 'v0.6.18'], load: [0, 16], n: [1, 2] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: src }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: A page that opens another, on Chromium, with the installed release
+        run: |
+          set -euo pipefail
+          mkdir t; cd t; cp ../src/probe-1100-released.mjs .
+          npm init -y > /dev/null
+          npm install --save-dev "github:ourostack/flow-review#${{ matrix.version }}" > /dev/null
+          npx playwright install --with-deps --only-shell chromium > /dev/null 2>&1
+          for i in $(seq ${{ matrix.load }}); do (while :; do :; done) & done
+          node probe-1100-released.mjs | sed "s/^/RESULT ${{ matrix.version }} ${{ matrix.load }} /"
+          kill $(jobs -p) 2>/dev/null || true
