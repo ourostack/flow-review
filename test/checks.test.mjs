@@ -178,6 +178,49 @@ test('cls', async () => {
   await bad.context().close();
 });
 
+// Content that moves on the page's third frame, so it was drawn before it moved whatever the runner's speed, and as soon
+// after the page opens as that allows.
+const shiftOnThirdFrame = '<main><p>Top</p><p>Below</p></main><script>let n = 0; const each = () => { if (++n < 3) { requestAnimationFrame(each); return; } window.shiftedAt = performance.now(); const d = document.createElement("div"); d.style.height = "300px"; d.textContent = "late"; document.querySelector("main").prepend(d); }; requestAnimationFrame(each);</script>';
+const clsOf = async (page) => {
+  await page.waitForFunction(() => window.shiftedAt !== undefined);
+  await page.waitForTimeout(300);
+  return checks.cls(page);
+};
+
+test('cls: a shift as the page opens counts, whether the page was set or gone to (#28)', async () => {
+  const set = await pageWith(shiftOnThirdFrame);
+  const measuredSet = await clsOf(set);
+  assert.equal(failing(measuredSet).length, 1, `set: ${JSON.stringify(measuredSet)}`);
+  await set.route('http://page.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><title>Opened</title></head><body>${shiftOnThirdFrame}</body></html>` }));
+  await set.goto('http://page.test/');
+  const measuredOpened = await clsOf(set);
+  assert.equal(failing(measuredOpened).length, 1, `gone to: ${JSON.stringify(measuredOpened)}`);
+  await set.context().close();
+});
+
+test('cls: a resize event at the size the page already has excuses no shift', async () => {
+  const page = await pageWith('<main><p>Top</p><p>Below</p></main>');
+  await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => { const d = document.createElement('div'); d.style.height = '300px'; document.querySelector('main').prepend(d); res(); });
+  }))));
+  await page.waitForTimeout(300);
+  const all = await checks.cls(page);
+  assert.equal(failing(all).length, 1, JSON.stringify(all));
+  await page.context().close();
+});
+
+test("cls: a new viewport size's own reflow is no shift", async () => {
+  const page = await pageWith('<style>aside{height:0}@media (max-width:500px){aside{height:300px}}</style><main><aside></aside><p>Top</p><p>Below</p></main>');
+  await page.waitForTimeout(300);
+  await page.setViewportSize({ width: 400, height: 600 });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.querySelector('aside').offsetHeight), 300, 'the page reflowed');
+  const all = await checks.cls(page);
+  assert.equal(failing(all).length, 0, JSON.stringify(all));
+  await page.context().close();
+});
+
 test('jank: long tasks and slow frames in motion', async () => {
   const good = await pageWith('<main><p>Calm</p></main>');
   await good.waitForTimeout(200);
