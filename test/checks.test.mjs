@@ -191,7 +191,6 @@ test('cls: a shift as the page opens counts, whether the page was set or gone to
   const set = await pageWith(shiftOnThirdFrame);
   const measuredSet = await clsOf(set);
   assert.equal(failing(measuredSet).length, 1, `set: ${JSON.stringify(measuredSet)}`);
-  // A page gone to keeps its listeners from the start, so it hears the resize WebKit sends as a page opens.
   await set.route('http://page.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><title>Opened</title></head><body>${shiftOnThirdFrame}</body></html>` }));
   await set.goto('http://page.test/');
   const measuredOpened = await clsOf(set);
