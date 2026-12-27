@@ -8,7 +8,7 @@ jobs:
   webkit:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { version: ['0.6.11', '0.x'], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { version: ['0.6.11', '0.x'], n: [1, 2, 3, 4, 5, 6] } }
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
@@ -32,8 +32,8 @@ jobs:
           });
           F
           for i in $(seq 24); do (while :; do :; done) & done
-          for i in $(seq 12); do
+          for i in $(seq 20); do
             npx flow-review run --engine webkit --filmstrip --fail-on step > out.txt 2>&1 || tail -3 out.txt
-            node -e "const r=JSON.parse(require('fs').readFileSync('report/report.json')); for (const f of r.filmstrips??[]) console.log('RESULT $V', f.step, 'complete='+f.complete, 'missed='+f.missedIntervals, 'sampledOnly='+f.sampleOnlyIntervals, 'every='+f.effectiveIntervalMs)"
+            node -e "const r=JSON.parse(require('fs').readFileSync('report/report.json')); for (const f of r.filmstrips??[]) console.log('RESULT $V', f.step, 'complete='+f.complete, 'missed='+f.missedIntervals, 'sampledOnly='+f.sampleOnlyIntervals, 'every='+f.effectiveIntervalMs, 'gap='+f.longestSampleGapMs, 'errors='+JSON.stringify(f.errors), f.complete?'':'DETAIL '+JSON.stringify({sheet:!!f.contactSheet,ends:f.endpoints.length,trunc:f.truncated,frames:f.frames.map(x=>[x.phase,x.scheduledMs,x.screenshotAtMs,x.geometryAtMs,!!x.geometry,x.url])}))"
           done
           kill $(jobs -p) || true
