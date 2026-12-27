@@ -59,9 +59,12 @@ test('contrast: the same text findings at every capture timing, and faint words 
   for (const [name, start] of Object.entries(TIMINGS)) {
     const page = await pageWith(PAGE);
     await start(page);
-    const t0 = Date.now();
     seen[name] = text(await checks.contrast(page));
-    assert.ok(Date.now() - t0 < 8000, `${name}: an endless animation elsewhere doesn't hold the measurement (${Date.now() - t0} ms)`);
+    // The measurement waits until nothing is moving toward an end. How long it took says nothing on a busy machine
+    // (#1093), so the page is asked what it counts while only the spinner turns.
+    assert.deepEqual(await page.evaluate(() => ({
+      running: document.getAnimations().filter((a) => a.playState === 'running').length, awaited: window.__fr.moving(),
+    })), { running: 1, awaited: 0 }, `${name}: an endless animation elsewhere doesn't hold the measurement`);
     await page.context().close();
   }
   const rest = seen['at rest'];

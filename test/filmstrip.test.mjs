@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
+import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
 import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
@@ -173,17 +174,58 @@ function stallOneCapture(page, intervalMs, stall) {
     warmAt ??= performance.now();
     return png;
   };
-  return async () => {
+  const measure = () => {
     // A first capture over the interval is timed again, wholly after `warmAt`, and the cheaper one counts; a first one
     // within the interval makes the slot two intervals at most. So this is never less than the slot.
-    widest = Math.max(2 * intervalMs, Math.ceil(((performance.now() - warmAt) * 1.25) / intervalMs) * intervalMs);
+    widest ??= Math.max(2 * intervalMs, Math.ceil(((performance.now() - warmAt) * 1.25) / intervalMs) * intervalMs);
+  };
+  const action = async () => {
+    measure();
     captures = 0;
     let timer;
     const none = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no capture followed the stalled one (${captures} started, slots of ${widest} ms at most)`)), 30_000); });
     try { await Promise.race([nextStarted, none]); } finally { clearTimeout(timer); }
     return widest;
   };
+  // For a step that does something else first: what that takes is no part of what a capture cost.
+  action.measure = measure;
+  return action;
 }
+
+/** Makes the page note the time of each frame it draws, in `window.__drawnAt`. */
+const noteFrames = (page) => page.evaluate(() => {
+  window.__drawnAt = [performance.now()];
+  const note = () => { window.__drawnAt.push(performance.now()); requestAnimationFrame(note); };
+  requestAnimationFrame(note);
+});
+
+/**
+ * Waits until the page has drawn steadily for `ms`, with no two frames `gapMs` or more apart. A busy machine freezes the
+ * page itself now and then (#1093), and a wait of fixed length could pass with hardly a frame drawn.
+ */
+const drawnSteadily = (page, ms, gapMs) => page.evaluate(({ ms, gapMs }) => new Promise((resolve, reject) => {
+  const began = performance.now();
+  let from = began;
+  let last = began;
+  const frame = () => {
+    const now = performance.now();
+    if (now - last >= gapMs) from = now;
+    last = now;
+    if (now - from >= ms) resolve();
+    else if (now - began > 25_000) reject(new Error(`the page never drew steadily for ${ms} ms`));
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}), { ms, gapMs });
+
+/**
+ * How many slots of `slotMs` can fall in the stretches, since `noteFrames`, where the page itself drew no frame for half
+ * a slot or more.
+ */
+const slotsUndrawn = async (page, slotMs) => {
+  const at = await page.evaluate(() => window.__drawnAt.concat(performance.now()));
+  return at.slice(1).map((t, i) => t - at[i]).filter((gap) => gap >= slotMs / 2).reduce((n, gap) => n + Math.ceil(gap / slotMs), 0);
+};
 
 test('a screenshot that overruns its slot while the page draws is covered by its geometry samples, not missed', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
@@ -197,19 +239,63 @@ test('a screenshot that overruns its slot while the page draws is covered by its
     // As a slow WebKit screenshot does (#587): one capture runs past its slot, but the page keeps drawing, so its
     // animation-frame sampler records geometry through the slots the screenshot missed. The sampler can skip frames to
     // keep its share of the main thread down, so a 300 ms interval leaves room for several samples.
-    const action = stallOneCapture(page, 300, (widest) => new Promise((resolve) => setTimeout(resolve, 2 * widest)));
+    await noteFrames(page);
+    const action = stallOneCapture(page, 300, (widest) => drawnSteadily(page, 2 * widest, 150));
     const covered = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'covered', action,
       intervalMs: 300, observationMs: 600, maxWindowMs: 40_000,
     });
     assert.equal(covered.transitionError, undefined);
     const { record } = covered;
-    assert.equal(record.missedIntervals, 0, `${JSON.stringify(record.errors)}; sampled every ${record.effectiveIntervalMs} ms, longest stretch without a sample ${record.longestSampleGapMs} ms`);
+    const undrawn = await slotsUndrawn(page, record.effectiveIntervalMs);
+    assert.ok(record.missedIntervals <= undrawn, `${record.missedIntervals} missed, and the page drew nothing for ${undrawn} at most: ${JSON.stringify(record.errors)}; sampled every ${record.effectiveIntervalMs} ms, longest stretch without a sample ${record.longestSampleGapMs} ms`);
     assert.ok(record.sampleOnlyIntervals > 0, `sampled every ${record.effectiveIntervalMs} ms; the stalled slots should be counted as covered only by geometry samples`);
     assert.ok(record.notices.some((n) => n.includes(`${record.sampleOnlyIntervals} scheduled frame interval`) && /no screenshot/.test(n)),
       `the record says those intervals have no screenshot: ${JSON.stringify(record.notices)}`);
-    assert.equal(record.complete, true, JSON.stringify(record.errors));
-    assert.ok(!covered.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
+    assert.equal(record.complete, record.missedIntervals === 0, JSON.stringify(record.errors));
+    assert.equal(covered.findings.some((finding) => finding.detector === 'capture' && finding.incomplete), !record.complete);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a page opened during the step is sampled between screenshots too', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    // The page script gives each document its own id, as in a run: its samples are timed on its own clock.
+    await page.context().addInitScript(PAGE_SCRIPT);
+    await page.goto(`data:text/html,${encodeURIComponent('<main><p>First page</p></main>')}`);
+    page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+    const next = '<style>@keyframes turn { to { transform: rotate(1turn) } }</style><main><p>Second page</p><i style="display: inline-block; animation: turn 1s linear infinite">.</i></main>';
+    // The sampler ran in the first page and went with it (#1093). A capture is slow only once the second is up, so the
+    // slots it skips are all the second page's; a move within that page leaves its samples be.
+    let opened = 0;
+    const stalled = stallOneCapture(page, 300, async (widest) => {
+      await drawnSteadily(page, 2 * widest, 150);
+      await page.evaluate(() => { location.hash = 'moved'; });
+      await drawnSteadily(page, 2 * widest, 150);
+    });
+    const { record, transitionError } = await captureTransition({
+      page, browser, outDir: incompleteScratch, step: 'opened', intervalMs: 300, observationMs: 600, maxWindowMs: 60_000,
+      action: async () => {
+        stalled.measure();
+        const from = performance.now();
+        await page.goto(`data:text/html,${encodeURIComponent(next)}`);
+        await noteFrames(page);
+        opened = performance.now() - from;
+        return stalled();
+      },
+    });
+    assert.equal(transitionError, undefined);
+    const slotMs = record.effectiveIntervalMs;
+    const undrawn = await slotsUndrawn(page, slotMs);
+    const said = `${JSON.stringify(record.errors)}; sampled every ${slotMs} ms, the page took ${Math.round(opened)} ms to open`;
+    assert.ok(record.sampleOnlyIntervals >= 2, `${record.sampleOnlyIntervals} of the skipped slots are covered by the second page's samples; ${said}`);
+    // Only the slots the page took to open in, or drew nothing in, can be missed.
+    assert.ok(record.missedIntervals <= undrawn + Math.ceil(opened / slotMs), `${record.missedIntervals} missed; ${said}`);
+    assert.ok(record.geometrySamples.some((s) => s.geometry.elements.some((e) => e.label?.includes('Second page'))), 'and the detectors get them');
   } finally {
     await browser.close();
   }
@@ -1080,7 +1166,7 @@ test('a change after the page settled is a post-settle jump, though the test pro
         // so the action ends after it (#606): only the page's own clock places the hop after the settle point.
         const at = await page.evaluate(() => {
           setTimeout(() => { document.querySelector('#note').style.marginTop = '64px'; }, 300);
-          return { at: performance.now(), documentId: window.__fr?.doc ?? 'untracked' };
+          return { at: performance.now(), documentId: window.__fr?.doc ?? (window.__flowReviewDocument ??= Math.random().toString(36).slice(2)) };
         });
         settled(page, at);
         const held = performance.now();
