@@ -1,0 +1,40 @@
+name: probe-calibrate-more
+on:
+  push:
+    branches: ['probe/calibrate-more**']
+permissions:
+  contents: read
+jobs:
+  busy:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { load: ['steady:3', 'bursty:3', 'bursty:6'] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node probe/calibrate.mjs 35 ${{ matrix.load }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: "more-${{ strategy.job-index }}", path: probe-calibrate.jsonl }
+  tests:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, ubuntu-latest, windows-latest] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --only-shell chromium
+      - shell: bash
+        run: |
+          end=$((SECONDS + 1800)); i=0
+          while [ $SECONDS -lt $end ]; do i=$((i+1))
+            node --test --test-reporter=tap --test-name-pattern="DevTools throttles|whole tree runs|a harness lifts|other CPU mechanism|lets short tasks|can't bring" test/constrain/constrain.test.mjs > out.txt 2>&1 || true
+            grep -E '^(not )?ok ' out.txt | grep -v SKIP | sed "s/^/RESULT $i /"
+            if grep -q '^not ok' out.txt; then grep -E "error:|not allowed|didn't run|page measured|lifted .*ms|page: |port: |measured" out.txt | cut -c1-600 | sed "s/^/DETAIL $i /"; fi
+          done
