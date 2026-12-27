@@ -204,7 +204,7 @@ test('a screenshot that overruns its slot while the page draws is covered by its
     });
     assert.equal(covered.transitionError, undefined);
     const { record } = covered;
-    assert.equal(record.missedIntervals, 0, JSON.stringify(record.errors));
+    assert.equal(record.missedIntervals, 0, `${JSON.stringify(record.errors)}; sampled every ${record.effectiveIntervalMs} ms, longest stretch without a sample ${record.longestSampleGapMs} ms`);
     assert.ok(record.sampleOnlyIntervals > 0, `sampled every ${record.effectiveIntervalMs} ms; the stalled slots should be counted as covered only by geometry samples`);
     assert.ok(record.notices.some((n) => n.includes(`${record.sampleOnlyIntervals} scheduled frame interval`) && /no screenshot/.test(n)),
       `the record says those intervals have no screenshot: ${JSON.stringify(record.notices)}`);
@@ -318,7 +318,8 @@ test('capture reports a genuinely missed interval and a transition past its limi
     page.screenshot = screenshot;
     const timeout = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'timeout',
-      action: () => new Promise((resolve) => setTimeout(resolve, 300)),
+      // The window is never shorter than one slot, so the action outlasts any slot this machine is likely to need.
+      action: () => new Promise((resolve) => setTimeout(resolve, Math.max(1000, 4 * missed.record.effectiveIntervalMs))),
       intervalMs: 40, observationMs: 100, maxWindowMs: 80,
     });
     assert.equal(timeout.record.truncated, true);
