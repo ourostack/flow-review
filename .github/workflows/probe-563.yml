@@ -1,0 +1,24 @@
+name: probe-563
+on:
+  push:
+    branches: [probe/beginframe-563]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npx playwright install --only-shell chromium
+      - run: |
+          bin=$(find ~/.cache/ms-playwright -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$bin"
+          export FLOW_REVIEW_HEADLESS_SHELL="$bin"
+          timeout 90 node --test test/beginframe.test.mjs || true
+          timeout 240 node probe/probe.mjs
