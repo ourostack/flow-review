@@ -201,8 +201,8 @@ test('cls: a shift as the page opens counts, whether the page was set or gone to
 test('cls: a shift in the frame the check is asked in counts (#28)', async () => {
   const page = await pageWith('<main><p>Top</p><p>Below</p></main>');
   await page.waitForTimeout(300);
-  // Asked for in the same message as the shift, before the next frame can be drawn, as when the text a flow waits for
-  // is what pushes the page down.
+  // Asked for straight after the shift, as when the text a flow expects is what pushes the page down. Read without
+  // waiting, the check usually gets there before the next frame, and reports 0.
   const shift = page.evaluate(() => { const d = document.createElement('div'); d.style.height = '300px'; document.querySelector('main').prepend(d); });
   const [, all] = await Promise.all([shift, checks.cls(page)]);
   assert.equal(failing(all).length, 1, JSON.stringify(all));
