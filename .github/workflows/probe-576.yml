@@ -1,0 +1,44 @@
+name: probe-576
+on:
+  push:
+    branches: ['probe/576-**']
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        n: [1,2,3,4,5,6,7,8,9,10,11,12]
+    env:
+      FLOW_REVIEW_ENGINE: ${{ matrix.n > 6 && 'webkit' || 'chromium' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium webkit
+      - name: The four tests alone, then the new one with main's sampler
+        run: |
+          node --test test/filmstrip.test.mjs test/contrast-settle.test.mjs test/sampling-wiring.test.mjs > alone.txt 2>&1 || true
+          echo "ALONE $FLOW_REVIEW_ENGINE: $(grep -E '^# (pass|fail)' alone.txt | tr '\n' ' ')"
+          grep -E -A45 '^ *not ok' alone.txt | cut -c1-2500 | sed "s/^/ALONEFAIL /" || true
+          cp lib/filmstrip.mjs /tmp/f.mjs
+          sed -i "s/const PAGE_TRIES = 3/const PAGE_TRIES = 1/" lib/filmstrip.mjs
+          node --test --test-name-pattern='a page that navigates|a navigation during a read|a move within' test/filmstrip.test.mjs > old.txt 2>&1 || true
+          echo "OLD $FLOW_REVIEW_ENGINE: $(grep -E '^# (pass|fail)' old.txt | tr '\n' ' ') $(grep -E '^ *(not )?ok ' old.txt | tr '\n' ' ')"
+          cp /tmp/f.mjs lib/filmstrip.mjs
+      - name: The whole suite, more files at once than the runner has cores, three times
+        run: |
+          nproc
+          for i in 1 2 3; do
+            node --test --test-concurrency=16 test/*.test.mjs > out.txt 2>&1 || true
+            echo "ROUND $i $FLOW_REVIEW_ENGINE: $(grep -E '^# (pass|fail)' out.txt | tr '\n' ' ')"
+            grep -E -A45 '^ *not ok' out.txt | cut -c1-2500 | sed "s/^/FAIL $FLOW_REVIEW_ENGINE /" || true
+          done
