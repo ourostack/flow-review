@@ -20,4 +20,6 @@ jobs:
       - run: |
           bin=$(find ~/.cache/ms-playwright -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$bin"
           export FLOW_REVIEW_HEADLESS_SHELL="$bin"
-          echo WITHOUT-FIX; timeout 400 node probe/probe.mjs
+          echo WITHOUT-FIX; node --test --test-reporter=spec test/beginframe-main.test.mjs || echo CASE test fails without the fix
+          for i in 1 2 3 4 5 6 7 8; do node --test --test-reporter=spec test/beginframe.test.mjs && echo CASE test passes with the fix; done
+          timeout 300 node probe/probe.mjs
