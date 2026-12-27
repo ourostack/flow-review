@@ -1,0 +1,43 @@
+name: probe-released
+on:
+  push:
+    branches: ['probe/released-**']
+permissions:
+  contents: read
+jobs:
+  readme:
+    runs-on: ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest], npm: ['10', '12'] } }
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The README's install line, a flow of my own in TypeScript and one run with the filmstrip
+        run: |
+          set -euo pipefail
+          npm install -g npm@${{ matrix.npm }} > /dev/null
+          npm -v
+          npm init -y > /dev/null
+          line=$(curl -sfL https://raw.githubusercontent.com/ourostack/flow-review/main/README.md | grep -m1 '^npm install --save-dev .*flow-review')
+          echo "$line"; eval "$line"
+          npx flow-review --version
+          mkdir -p flows site
+          echo '<!doctype html><html lang="en"><title>Hi</title><main><h1>Hello</h1><button onclick="this.nextElementSibling.textContent=`Sent`">Send</button><p role="status"></p></main></html>' > site/index.html
+          cat > flows/first.flow.ts <<'F'
+          import { defineFlow } from '@ourostack/flow-review';
+          export default defineFlow({
+            name: 'First', surface: 'web',
+            app: { start: 'python3 -m http.server 5400 --directory site', url: 'http://127.0.0.1:5400/' },
+            matrix: { viewports: ['390x844'], themes: ['light'], reducedMotion: [false] },
+            steps: [{ goto: '/' }, { act: { role: 'button', name: 'Send', verb: 'click' }, expect: { text: 'Sent' } }],
+          });
+          F
+          npx flow-review run --filmstrip --fail-on step
+          cat report/summary.md | head -40
+          node -e "const r=JSON.parse(require('fs').readFileSync('report/report.json')); console.log(JSON.stringify((r.filmstrips??[]).map(f=>[f.step,f.frames.length,f.complete])))"
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ourostack/flow-review@v0.6.9
+        with: { flows: examples/lantern-bakery/order.flow.json, filmstrip: 'true', fail-on: none }
