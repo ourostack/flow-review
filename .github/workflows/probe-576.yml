@@ -31,7 +31,7 @@ jobs:
           grep -E -A45 '^ *not ok' alone.txt | cut -c1-2500 | sed "s/^/ALONEFAIL /" || true
           cp lib/filmstrip.mjs /tmp/f.mjs
           sed -i "s/const PAGE_TRIES = 3/const PAGE_TRIES = 1/" lib/filmstrip.mjs
-          node --test --test-name-pattern='a page that navigates|a navigation during a read|a move within' test/filmstrip.test.mjs > old.txt 2>&1 || true
+          node --test --test-name-pattern='a frame shows one page|a navigation during a read|a page that opens another and closes|a move within' test/filmstrip.test.mjs > old.txt 2>&1 || true
           echo "OLD $FLOW_REVIEW_ENGINE: $(grep -E '^# (pass|fail)' old.txt | tr '\n' ' ') $(grep -E '^ *(not )?ok ' old.txt | tr '\n' ' ')"
           cp /tmp/f.mjs lib/filmstrip.mjs
       - name: The whole suite, more files at once than the runner has cores, three times
