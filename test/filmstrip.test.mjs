@@ -272,6 +272,20 @@ for (const [closes, when] of [['while its frame is taken', 'before the picture']
   });
 }
 
+test('a read that is never answered ends when its page closes', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    page.evaluate = () => new Promise(() => {});
+    const read = assert.rejects(observe(page), /the page closed before it could be read/);
+    await page.close();
+    await read;
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a move within the page during a capture does not take the frame again', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
