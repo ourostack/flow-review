@@ -45,12 +45,12 @@ The `post-settle-jump` finding names the container that moved, the 44 px, the fr
 Node 22.18 or newer. From the product repository:
 
 ```sh
-npm install --save-dev github:ourostack/flow-review#semver:0.x && npx playwright install --only-shell chromium
+npm install --save-dev --allow-git=root github:ourostack/flow-review#semver:0.x && npx playwright install --only-shell chromium
 npx flow-review run                  # flows/**/*.flow.{ts,json}
 npx flow-review run 'flows/site/*.flow.ts' --only axe,contrast --fail-on none
 ```
 
-`semver:0.x` installs the newest 0.x release, and `package-lock.json` keeps that exact commit until you run `npm update @ourostack/flow-review`. In CI, use the action instead ([In CI](#in-ci)): it installs everything itself.
+`semver:0.x` installs the newest 0.x release, and `package-lock.json` keeps that exact commit until you run `npm update @ourostack/flow-review`. npm 12 installs from GitHub only when told to: put `allow-git=root` in the repository's `.npmrc`, so `npm ci` works there too. In CI, use the action instead ([In CI](#in-ci)): it installs everything itself.
 
 | Command | Does |
 | --- | --- |
