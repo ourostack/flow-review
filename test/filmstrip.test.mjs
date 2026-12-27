@@ -155,34 +155,38 @@ function navigateDuringCaptures(page, urls, when) {
   const screenshot = page.screenshot.bind(page);
   let next;
   let read;
-  let started;
-  let reading = new Promise((resolve) => { started = resolve; });
+  let asked;
+  let reading = new Promise((resolve) => { asked = resolve; });
+  // The last navigation: a capture that isn't meant to meet one waits until its page has loaded.
+  let opening = Promise.resolve();
   let open;
   let opened = new Promise((resolve) => { open = resolve; });
   page.evaluate = (fn, arg) => {
-    if (arg !== 'sample' || !next) return evaluate(fn, arg);
+    if (arg !== 'sample') return evaluate(fn, arg);
+    if (!next) return opening.then(() => evaluate(fn, arg));
     if (when === 'before the read') read = opened.then(() => evaluate(fn, arg));
     else read = when === 'during the read' ? evaluate(() => new Promise(() => {})) : evaluate(fn, arg);
-    started();
+    asked();
     return read;
   };
   page.screenshot = async (options) => {
     const url = next = urls.shift();
     const take = async () => { const bytes = await screenshot(options); pictures.push({ url: page.url(), bytes }); return bytes; };
+    await opening;
     if (!url) return take();
     // The read is asked for just after the picture.
     await reading;
-    reading = new Promise((resolve) => { started = resolve; });
-    if (when !== 'before the picture') {
-      const bytes = await take();
+    reading = new Promise((resolve) => { asked = resolve; });
+    if (when === 'before the picture') {
+      await read;
       await page.goto(url);
-      open();
-      opened = new Promise((resolve) => { open = resolve; });
-      return bytes;
+      return take();
     }
-    await read;
-    await page.goto(url);
-    return take();
+    const bytes = await take();
+    const done = open;
+    opened = new Promise((resolve) => { open = resolve; });
+    opening = page.goto(url).then(done);
+    return bytes;
   };
   return pictures;
 }
@@ -229,28 +233,39 @@ for (const when of ['during the read', 'before the picture', 'before the read'])
   });
 }
 
-test('a page that opens another and closes while its frame is taken keeps the picture, not another page\'s geometry', { timeout: 60_000 }, async () => {
-  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
-  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-closes-'));
-  try {
-    const page = await browser.newPage();
-    await page.goto(pageNamed('First', 'red'));
-    const pictures = navigateDuringCaptures(page, [pageNamed('Second', 'blue')], 'before the picture');
-    const screenshot = page.screenshot;
-    page.screenshot = async (options) => { const bytes = await screenshot(options); await page.close(); return bytes; };
-    const frames = [];
-    const errors = [];
-    await takeSample({ page, outDir, baseAt: performance.now(), scheduledMs: 0, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
-    assert.equal(errors.length, 1, JSON.stringify(errors));
-    assert.match(errors[0], /another page opened while the frame was taken, and closed/);
-    assert.equal(frames[0].geometry, null);
-    assert.ok(pictures[0].bytes.equals(fs.readFileSync(path.join(outDir, frames[0].image))));
-  } finally {
-    await browser.close();
-    fs.rmSync(outDir, { recursive: true, force: true });
-  }
-});
+for (const [closes, when] of [['while its frame is taken', 'before the picture'], ['while its frame is taken again', 'during the read']]) {
+  test(`a page that opens another and closes ${closes} keeps its picture, without another page's geometry`, { timeout: 60_000 }, async () => {
+    const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+    const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-closes-'));
+    try {
+      const page = await browser.newPage();
+      const [first, second] = [pageNamed('First', 'red'), pageNamed('Second', 'blue')];
+      await page.goto(first);
+      const pictures = navigateDuringCaptures(page, [second], when);
+      const screenshot = page.screenshot;
+      page.screenshot = async (options) => {
+        if (pictures.length) await page.close();
+        const bytes = await screenshot(options);
+        if (when === 'before the picture') await page.close();
+        return bytes;
+      };
+      const frames = [];
+      const errors = [];
+      await takeSample({ page, outDir, baseAt: performance.now(), scheduledMs: 0, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
+      assert.equal(errors.length, 1, JSON.stringify(errors));
+      assert.match(errors[0], when === 'during the read' ? /geometry: .*navigation/ : /navigated and closed before its frame could be checked/);
+      assert.equal(frames.length, 1);
+      assert.equal(frames[0].geometry, null);
+      assert.equal(pictures.length, 1);
+      assert.ok(pictures[0].bytes.equals(fs.readFileSync(path.join(outDir, frames[0].image))));
+      assert.equal(frames[0].url, when === 'during the read' ? first : second, 'the address is the picture\'s');
+    } finally {
+      await browser.close();
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+}
 
 test('a move within the page during a capture does not take the frame again', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
