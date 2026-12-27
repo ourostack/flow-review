@@ -66,6 +66,11 @@ jobs:
           npx playwright install webkit
           bash lib/webkit-deps.sh ~/.cache/flow-review-webkit-deps npx playwright
       # The constrained-computer tests measure speed, so they run alone, on each platform, in the constrain job.
+      - name: Find the headless shell for the frame-by-frame harness
+        run: |
+          shell=$(find ~/.cache/ms-playwright -type f -name chrome-headless-shell | head -1)
+          test -x "$shell"
+          echo "FLOW_REVIEW_HEADLESS_SHELL=$shell" >> "$GITHUB_ENV"
       - run: node --test test/*.test.mjs
 
   # How flows load depends on Node's own module loader, which changed within Node 22: the oldest version the package

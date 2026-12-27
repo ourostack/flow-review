@@ -1,12 +1,14 @@
-// Needs chrome-headless-shell on Linux; set FLOW_REVIEW_HEADLESS_SHELL to its path. Skipped otherwise.
+// Needs chrome-headless-shell on Linux; set FLOW_REVIEW_HEADLESS_SHELL to its path, as CI does. Skipped otherwise.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import http from "node:http";
 import test from "node:test";
 import { launch } from "../lib/beginframe.mjs";
 
 const bin = process.env.FLOW_REVIEW_HEADLESS_SHELL;
+const skip = !bin && "FLOW_REVIEW_HEADLESS_SHELL not set";
 
-test("a 160 ms fade is about ten distinct frames", { skip: !bin && "FLOW_REVIEW_HEADLESS_SHELL not set" }, async () => {
+test("a 160 ms fade is about ten distinct frames", { skip }, async () => {
   const page = await launch({ bin, width: 400, height: 200 });
   try {
     const html = `<body style="margin:0;background:#fff"><div id=a style="width:400px;height:200px;background:#06c;opacity:0;transition:opacity 160ms linear"></div></body>`;
@@ -18,5 +20,26 @@ test("a 160 ms fade is about ten distinct frames", { skip: !bin && "FLOW_REVIEW_
     assert.ok(hashes.size >= 10 && hashes.size <= 12, `expected about 11 distinct frames, got ${hashes.size}`);
   } finally {
     await page.close();
+  }
+});
+
+test("an animation a click starts moves on the next frame, whichever sites the page has been to", { skip }, async () => {
+  const html = `<body style="margin:0"><button style="width:200px;height:100px" onclick="moving = this.animate([{ opacity: 0 }, { opacity: 1 }], 400)">Go</button><script>let moving</script>`;
+  const server = http.createServer((_, res) => res.setHeader("content-type", "text/html").end(html)).listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  const page = await launch({ bin, width: 400, height: 200, policy: "advance" });
+  try {
+    // To Chrome 127.0.0.1 and localhost are two sites, so each goto after the first gets another process, with its own clock.
+    for (const host of ["127.0.0.1", "localhost", "127.0.0.1"]) {
+      await page.goto(`http://${host}:${server.address().port}/`);
+      await page.settle(40);
+      await page.click(50, 50);
+      const at = [];
+      await page.record(5, async () => at.push(await page.eval("moving.currentTime")));
+      assert.deepEqual(at.map(Math.round), [0, 17, 33, 50, 67], `on ${host}`);
+    }
+  } finally {
+    await page.close();
+    server.close();
   }
 });
