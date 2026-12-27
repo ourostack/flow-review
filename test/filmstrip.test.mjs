@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +11,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, noteOpenedPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -1373,6 +1375,99 @@ test('a change after the page settled is a post-settle jump, though the test pro
     assert.equal(jump.geometryDelta, 44);
   } finally {
     await browser.close();
+  }
+});
+
+test('a screencast picture is matched with the page that had painted when it was taken', () => {
+  const pages = [{ documentId: 'a', paintedAt: -Infinity, receivedAt: -Infinity }];
+  const open = (documentId, url, receivedAt, paintedAt) => noteOpenedPage(pages, { url, receivedAt, opened: documentId && { documentId, loadedUrl: url, paintedAt } });
+  const shown = (at, receivedAt = at) => pageShown(pages, { at, receivedAt })?.documentId ?? null;
+  open('b', 'http://x/b', 100, 160);
+  assert.deepEqual([90, 140, 155, 200].map((at) => shown(at)), ['a', 'a', 'b', 'b'], 'the page before stays on screen until the next has painted');
+  open('b', 'http://x/b#moved', 210, 160);
+  assert.equal(pages.length, 2, 'a move within a page is not another page');
+  open(null, 'http://x/c', 300);
+  open('d', 'http://x/d', 320, 380);
+  assert.deepEqual([shown(290), shown(290, 310), shown(350), shown(400)], ['b', null, null, 'd'], 'a page left before it could be read may be what is on screen');
+  noteOpenedPage(pages, { url: 'http://x/e', receivedAt: 500, opened: { documentId: 'f', loadedUrl: 'http://x/f', paintedAt: 560 } });
+  assert.deepEqual([shown(490), shown(540), shown(600)], ['d', null, 'f'], 'the next page can answer for the one that was left');
+});
+
+test('a screencast picture keeps its own page\'s geometry when others open before it is read', { timeout: 60_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  const context = await browser.newContext({ viewport: { width: 390, height: 240 }, deviceScaleFactor: 1 });
+  const outDir = path.join(root, '.scratch/test-filmstrip-screencast-navigates');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  const colors = { One: [255, 0, 0], Two: [0, 0, 255], Three: [0, 128, 0] };
+  // Each page moves its heading every frame, so the screencast sends a picture of every frame.
+  const server = http.createServer((request, response) => {
+    const name = request.url.slice(1);
+    response.setHeader('content-type', 'text/html');
+    response.end(`<!doctype html><html lang="en"><title>${name}</title><body style="margin:0;background:rgb(${colors[name] ?? '0,0,0'})"><main><h1 id="h">${name}</h1></main>
+      <script>let n = 0; const step = () => { h.style.marginLeft = (n++ % 60) + 'px'; requestAnimationFrame(step); }; step();</script></body></html>`);
+  }).listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const url = (name) => `http://127.0.0.1:${server.address().port}/${name}`;
+    await context.addInitScript(PAGE_SCRIPT);
+    const page = await context.newPage();
+    await page.goto(url('One'));
+    const pictures = new Map();
+    const original = context.newCDPSession;
+    context.newCDPSession = async (target) => {
+      const session = await original.call(context, target);
+      const on = session.on.bind(session);
+      session.on = (event, handler) => on(event, (frame) => {
+        if (event === 'Page.screencastFrame') pictures.set(frame.metadata.timestamp, frame.data);
+        handler(frame);
+      });
+      return session;
+    };
+    // A slow machine reads each picture's geometry late (#1100): here, not until the last page is up.
+    const evaluate = page.evaluate.bind(page);
+    let arrive;
+    let arrived = Promise.resolve();
+    page.evaluate = (fn, arg) => (arg === 'drain' ? arrived.then(() => evaluate(fn, arg)) : evaluate(fn, arg));
+    const pictureAfter = async (count) => { while (pictures.size <= count) await new Promise((resolve) => setTimeout(resolve, 10)); };
+    const { record } = await captureTransition({
+      page, browser, outDir, step: 'navigates', intervalMs: 100, observationMs: 200,
+      action: async () => {
+        arrived = new Promise((resolve) => { arrive = resolve; });
+        for (const name of ['Two', 'Three']) {
+          await pictureAfter(pictures.size + 3);
+          await page.goto(url(name));
+          await evaluate(() => new Promise((resolve) => { new PerformanceObserver(resolve).observe({ type: 'paint', buffered: true }); }));
+        }
+        await pictureAfter(pictures.size + 3);
+        arrive();
+      },
+    });
+    const decoder = await context.newPage();
+    const shown = (data) => decoder.evaluate(async ({ data, colors }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const drawing = canvas.getContext('2d');
+      drawing.drawImage(image, 0, 0);
+      const pixel = drawing.getImageData(canvas.width - 5, canvas.height - 5, 1, 1).data;
+      return Object.keys(colors).find((name) => colors[name].every((value, i) => Math.abs(value - pixel[i]) < 40)) ?? 'none';
+    }, { data, colors });
+    assert.equal(record.captureMethod, 'cdp-screencast');
+    assert.deepEqual(record.errors, []);
+    const rows = [];
+    for (const frame of record.frames) {
+      const heading = frame.geometry?.elements.find((element) => element.label in colors)?.label;
+      rows.push({ picture: await shown(pictures.get(frame.captureTimestamp)), geometry: heading, address: new URL(frame.url).pathname.slice(1) });
+    }
+    assert.deepEqual([...new Set(rows.map((row) => row.picture))], ['One', 'Two', 'Three'], 'each page is in the strip');
+    assert.deepEqual(rows.filter((row) => row.geometry !== row.picture || row.address !== row.picture), [], 'every picture has its own page\'s geometry and address');
+  } finally {
+    server.close();
+    await browser.close();
+    fs.rmSync(outDir, { recursive: true, force: true });
   }
 });
 
