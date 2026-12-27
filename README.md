@@ -26,7 +26,7 @@ The run finds both, and each finding points at a picture. The faint line is repo
 
 ![The bakery menu cropped by flow-review, with the faint "Sold out for today" line from the contrast finding](docs/images/finding-contrast.png)
 
-**The hop.** `--filmstrip` photographs the page every 100 ms through the click that opens the basket, then for a second after it settles. Three frames from one run, left to right: before the click, the basket still settling in at +246 ms, and the page 700 ms after the basket finished sliding in, once the step had settled, where the note below the basket has dropped 44 px (marked in red). Times count from the filmstrip's first frame and shift a few tens of milliseconds from run to run. A single screenshot taken after the animation would have shown a tidy page.
+**The hop.** `--filmstrip` captures the page frame by frame through the click that opens the basket, then for a second after it settles. Three frames from one run, left to right: before the click, the basket still settling in at +246 ms, and the page 700 ms after the basket finished sliding in, once the step had settled, where the note below the basket has dropped 44 px (marked in red). Times count from the filmstrip's first frame and shift a few tens of milliseconds from run to run. A single screenshot taken after the animation would have shown a tidy page.
 
 <p>
 <img src="docs/images/hop-1-before.png" width="280" alt="The bakery page before the click: the Ember rye row, then the note 'Collect at the blue door on Wick Lane.'">
