@@ -1,0 +1,31 @@
+name: probe-released
+on:
+  push:
+    branches: ['probe/released-**']
+permissions:
+  contents: read
+jobs:
+  pages:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { load: [0, 1, 2, 3], n: [1, 2] } }
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: Installed releases turn about, throttling a page on a busy Mac
+        run: |
+          for v in v0.6.26; do mkdir -p $v; (cd $v; npm init -y > /dev/null; npm install "github:ourostack/flow-review#$v" > /dev/null; npx playwright install --only-shell chromium > /dev/null 2>&1
+          cat > p.mjs <<'P'
+          import { chromium } from 'playwright';
+          import { constrainPage, resolveSettings } from '@ourostack/flow-review';
+          const b = await chromium.launch(); const page = await b.newPage(); await page.goto('data:text/html,<p>x');
+          const { cpu } = await constrainPage(page, resolveSettings('old-windows-laptop'), { calibrate: true });
+          const s = await page.context().newCDPSession(page); const time = (n) => page.evaluate((k) => { const t = performance.now(); globalThis.__flowReviewSpin(k); return performance.now() - t; }, n);
+          const f = []; const t0 = performance.now(); for (let i = 0; i < 120; i++) { await s.send('Emulation.setCPUThrottlingRate', { rate: 1 }); const a = await time(cpu.iterations); await s.send('Emulation.setCPUThrottlingRate', { rate: cpu.appliedRate }); f.push([Math.round(performance.now() - t0), +a.toFixed(1), +(await time(cpu.iterations)).toFixed(1)]); }
+          console.log('SERIES ' + JSON.stringify({ load: process.argv[2], cal: cpu.calibration, rate: cpu.appliedRate, f }));
+          await b.close();
+          P
+          ); done
+          for i in $(seq ${{ matrix.load }}); do (while :; do :; done) & done
+          end=$((SECONDS + 1700)); while [ $SECONDS -lt $end ]; do for v in v0.6.26; do (cd $v; node p.mjs "$v load${{ matrix.load }}" 2>&1 | tail -4); done; done
+          kill $(jobs -p) 2>/dev/null || true
