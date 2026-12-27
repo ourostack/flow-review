@@ -13,6 +13,7 @@ const FILES = {
   'module.flow.ts': `// Not module.exports.\nimport { defineFlow } from "@ourostack/flow-review";\nimport { name } from "./name.ts";\nexport default defineFlow(${flow('name')});`,
   'name.ts': 'const name: string = "a module"; export { name };',
   'module.flow.js': `export default ${flow('"a module in JavaScript"')};`,
+  'meta.flow.ts': `const here: string = import.meta.url;\nconst name = await Promise.resolve(here && "awaits before it exports");\nexport default ${flow('name')};`,
   'commonjs.flow.js': `const { name } = require("./name.js");\nmodule.exports = ${flow('name')};`,
   'name.js': '/*\nexport the name, for a flow\n*/\nObject.assign(exports, { name: `CommonJS that reads like a module\nimport x from "y"` });',
   'commonjs.flow.ts': `import type { Flow } from "@ourostack/flow-review";\nconst path = require("node:path");\nmodule.exports = ${flow('path.basename("a/CommonJS in TypeScript") as string')};`,
