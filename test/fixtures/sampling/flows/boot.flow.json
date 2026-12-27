@@ -7,5 +7,5 @@
   "steps": [
     { "id": "open", "goto": "/?boot" }
   ],
-  "checks": { "only": ["sampling"], "sampling": { "stalls": { "maxMs": 5000 } } }
+  "checks": { "only": ["sampling"], "sampling": { "stalls": { "maxMs": 5000 }, "skeletonDwell": { "maxMs": 60000 } } }
 }

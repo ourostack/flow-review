@@ -8,5 +8,5 @@
     { "id": "open", "goto": "/" },
     { "id": "load", "act": { "role": "button", "name": "Open fast", "verb": "click" }, "expect": { "text": "fast messages loaded" } }
   ],
-  "checks": { "only": ["sampling"], "sampling": { "stalls": { "maxMs": 5000 } } }
+  "checks": { "only": ["sampling"], "sampling": { "stalls": { "maxMs": 5000 }, "skeletonDwell": { "maxMs": 5000 }, "settleTime": { "budgetMs": 20000 } } }
 }
