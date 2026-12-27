@@ -1,5 +1,6 @@
 // checks.sampling samples every frame of each step and judges it: a skeleton that outlives its step's click fails,
-// a quick one passes, and a flow that doesn't ask for sampling emits no sampler findings.
+// a quick one passes, and a flow that doesn't ask for sampling emits no sampler findings. The fixtures allow a long stall:
+// a busy machine freezes the page itself (#576), and sample-checks.test.mjs judges the stalls check.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

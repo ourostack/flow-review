@@ -8,5 +8,5 @@
     { "id": "open", "goto": "/" },
     { "id": "load", "act": { "role": "button", "name": "Open slow", "verb": "click" }, "expect": { "text": "slow messages loaded" } }
   ],
-  "checks": { "only": ["sampling"], "sampling": {} }
+  "checks": { "only": ["sampling"], "sampling": { "stalls": { "maxMs": 5000 } } }
 }
