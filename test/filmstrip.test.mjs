@@ -12,7 +12,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, blankPicture, observe, captureTransition, likerNext, longestSampleGap, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, blankPicture, observe, captureTransition, likerNext, longestSampleGap, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -272,7 +272,7 @@ for (const [closes, when] of [['while its frame is taken', 'before the picture']
   });
 }
 
-test('a read that is never answered ends when its page closes', { timeout: 60_000 }, async () => {
+test('a read that is never answered ends when its page closes or crashes', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
@@ -281,6 +281,11 @@ test('a read that is never answered ends when its page closes', { timeout: 60_00
     const read = assert.rejects(observe(page), /the page closed before it could be read/);
     await page.close();
     await read;
+    const crashes = await browser.newPage();
+    crashes.evaluate = () => new Promise(() => {});
+    const cut = assert.rejects(observe(crashes), /the page crashed before it could be read/);
+    crashes.emit('crash', crashes);
+    await cut;
   } finally {
     await browser.close();
   }
@@ -1465,6 +1470,12 @@ test('a picture of a page that has painted nothing is told from any other', () =
   assert.equal(likerNext(nearRed, red, blue), false);
   assert.equal(likerNext(nearRed, blue, red), true);
   assert.equal(likerNext(red, red, red), false, 'with nothing to tell them apart, the page before stays');
+  const early = (before, after) => showsPaint({ data: nearRed, before: before && { at: 80, data: before }, after: after && { at: after[0], data: after[1] }, paintedAt: 100 });
+  assert.equal(early(blue, null), true, 'a page that stays still sends one picture');
+  assert.equal(early(nearRed, null), false, 'the same picture again is of the page before');
+  assert.equal(early(blue, [110, red]), true);
+  assert.equal(early(red, [110, blue]), false);
+  assert.equal(early(blue, [97, red]), false, 'only the last picture before the paint can show it');
 });
 
 test('a screencast picture keeps its own page\'s geometry when others open before it is read', { timeout: 60_000 }, async () => {
