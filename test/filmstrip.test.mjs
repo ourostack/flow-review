@@ -12,7 +12,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, blankPicture, observe, captureTransition, likerNext, longestSampleGap, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, blankPicture, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -1410,6 +1410,16 @@ test('a screencast picture is matched with the page that had painted when it was
   assert.equal(shown([{ name: 'redirects' }, b], 150), 'a');
   assert.equal(shown([{ name: 'redirects' }, b], 200), 'b');
   assert.deepEqual([290, 310].map((at) => shown([b, { name: 'unread', paintSeenAt: 300 }], at)), ['b', 'unread'], 'a page left before it could say when it painted counts from when the browser told of it');
+});
+
+test('a screencast picture can show a page the browser told of after it, but only once that page had opened', () => {
+  const a = { name: 'a', receivedAt: -Infinity };
+  const newest = (page, at, receivedAt) => newestPage([a, page], { at, receivedAt }).name;
+  const b = { name: 'b', openedAt: 800, receivedAt: 930 };
+  assert.equal(newest(b, 850, 900), 'b', 'open when the picture was taken, though told of later');
+  assert.equal(newest(b, 760, 900), 'a', 'the page before stays on screen while the next one is still loading');
+  assert.equal(newest(b, 760, 940), 'b', 'once told of, it is one the picture may show');
+  assert.equal(newest({ name: 'restored', receivedAt: 905 }, 620, 900), 'a', 'a page brought back counts from when the browser told of it');
 });
 
 test('a page that opens while the screencast starts is the one its pictures show', { timeout: 60_000 }, async () => {
