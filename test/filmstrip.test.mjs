@@ -530,11 +530,11 @@ test('what a page shows between screenshots is judged though the step then leave
       : `<!doctype html><title>${name}</title><main><p>${name} page</p><svg><text y="20">Drawn</text></svg></main>`);
   }).listen(0, '127.0.0.1');
   try {
+    await once(server, 'listening');
     const page = await browser.newPage({ viewport: { width: 390, height: 240 }, deviceScaleFactor: 1 });
     await page.context().addInitScript(PAGE_SCRIPT);
     page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
     // Each page is on another site than the one before, so the browser can move to another process between them.
-    await once(server, 'listening');
     const url = (host, name) => `http://${host}:${server.address().port}/${name}`;
     // Twice on one page: a second step is told of its own pages, not the first's.
     for (const step of ['first', 'second']) {
@@ -545,7 +545,7 @@ test('what a page shows between screenshots is judged though the step then leave
         action: async () => {
           await page.evaluate(() => window.runTransition(true));
           await page.goto(url('localhost', 'Middle'));
-          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+          await page.waitForTimeout(500);
           await page.goto(url('127.0.0.1', 'Last'));
         },
       });
@@ -553,6 +553,7 @@ test('what a page shows between screenshots is judged though the step then leave
       const texts = (sample) => sample.geometry.elements.map((element) => element.label).join(' ');
       const offGrid = findings.find((finding) => finding.detector === 'off-device-pixel-grid');
       assert.equal(offGrid?.pass, false, `${step}: the defect in the page that was left is found: ${JSON.stringify(offGrid)}, ${record.geometrySamples.length} samples`);
+      assert.equal(offGrid.selector, '#pill');
       const middle = record.geometrySamples.filter((sample) => /Middle page/.test(texts(sample)));
       assert.ok(middle.length, `${step}: a page no screenshot was taken of is judged too`);
       const drawn = middle.flatMap((sample) => sample.geometry.elements).find((element) => element.label === 'Drawn');
@@ -580,7 +581,7 @@ test('a finding on a page no screenshot was taken of says which page it was', ()
   });
   const drift = findings.find((finding) => finding.detector === 'inputless-subpixel-drift');
   assert.equal(drift?.pass, false, JSON.stringify(findings));
-  assert.match(drift.measured, /\(on http:\/\/localhost\/Middle, which was left before a screenshot of it\)$/);
+  assert.match(drift.measured, /\(on http:\/\/localhost\/Middle, which no screenshot was taken of\)$/);
   assert.deepEqual([drift.frame, drift.window, drift.sampleAtMs], [undefined, 'window-1', 116]);
 });
 
