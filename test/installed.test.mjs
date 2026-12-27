@@ -1,0 +1,38 @@
+// flow-review as a product has it: under node_modules, where Node strips no types. Every other test runs the checkout.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('installed under node_modules, the CLI starts, warns about nothing and runs a TypeScript flow', () => {
+  fs.mkdirSync(path.join(root, '.scratch'), { recursive: true });
+  // Inside the repository, so the package finds its dependencies in the repository's own node_modules.
+  const product = fs.mkdtempSync(path.join(root, '.scratch', 'installed-'));
+  try {
+    const pkg = path.join(product, 'node_modules', '@ourostack', 'flow-review');
+    for (const part of ['bin', 'lib', 'schema', 'actions', 'package.json']) fs.cpSync(path.join(root, part), path.join(pkg, part), { recursive: true });
+    fs.writeFileSync(path.join(product, 'package.json'), '{ "type": "module" }');
+    fs.mkdirSync(path.join(product, 'flows'));
+    fs.writeFileSync(path.join(product, 'flows', 'node.flow.ts'), `import { defineFlow } from "@ourostack/flow-review";
+const name: string = "Installed: node says its version";
+export default defineFlow({ name, surface: "agent-cli", app: { cli: ["node"] }, steps: [{ id: "version", run: ["--version"], expect: { exit: 0 } }] });
+`);
+    const cli = (...args) => spawnSync(process.execPath, [path.join(pkg, 'bin', 'flow-review.mjs'), ...args], { cwd: product, encoding: 'utf8' });
+
+    const version = cli('--version');
+    assert.equal(version.stderr, '');
+    assert.equal(version.stdout.trim(), JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
+
+    const run = cli('run');
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /Warning/);
+    const report = JSON.parse(fs.readFileSync(path.join(product, 'report', 'report.json'), 'utf8'));
+    assert.deepEqual([report.summary.units, report.summary.failures], [1, 0]);
+  } finally {
+    fs.rmSync(product, { recursive: true, force: true });
+  }
+});
