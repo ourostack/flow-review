@@ -49,6 +49,9 @@ const viaProxy = (proxy, url) => new Promise((resolve, reject) => {
   }).on('error', reject);
 });
 fs.mkdirSync(scratch, { recursive: true });
+// The longest a calibration may take on a runner so busy that every measurement takes all its pairs and rounds: about 205 s
+// for Windows' hard cap, seven measurements of fifteen pairs. It only stops a hang; the usual calibration takes seconds.
+const CALIBRATION_LIMIT = 270_000;
 const describe = (summary) => { const c = summary.cpu; return `${c.mechanism} measured ${c.achieved}× (${c.baselineMs} ms -> ${c.constrainedMs} ms${c.corrections ? `, ${c.corrections} corrections` : ''}${c.dutyRatio ? `, ratio ${c.dutyRatio}` : ''}${c.rate ? `, rate ${c.rate}` : ''}${c.quota ? `, quota ${c.quota}` : ''}); 10 ms tasks ${c.burst?.achieved}× (${c.burst?.baselineMs} ms -> ${c.burst?.constrainedMs} ms)`; };
 
 test('the old-windows-laptop profile, overrides and the environment switch', () => {
@@ -180,6 +183,24 @@ test('pages: a page whose throttling gives less than its rate is corrected to th
   assert.equal(e.cpu.appliedRate, 4);
 });
 
+test('pages: a page whose readings scatter is measured in more pairs, up to fifteen, and a steady one in five', async () => {
+  const measured = async (factors) => {
+    let rate = 1;
+    let k = 0;
+    const send = async (method, params) => {
+      if (method === 'Emulation.setCPUThrottlingRate') { rate = params.rate; return {}; }
+      if (method === 'Runtime.evaluate') return { result: { value: /return time\(\d+\)/.test(params.expression) ? 100 * (rate === 1 ? 1 : factors[k++ % factors.length]) : 1000 } };
+      return {};
+    };
+    const settings = resolveSettings('old-windows-laptop', { network: { latencyMs: 0, downKbps: 0, upKbps: 0 } });
+    return (await applyCdpConstraints(send, settings, { calibrate: true, network: false })).cpu;
+  };
+  assert.equal((await measured([4, 4.02, 3.98])).factors.length, 5);
+  const scattered = await measured([2, 6, 4, 2.2, 5.8, 4, 4]);
+  assert.equal(scattered.factors.length, 15);
+  assert.equal(scattered.achieved, 4);
+});
+
 test('pages: DevTools throttles CPU about 4× and slows the network', async (t) => {
   const site = await serve('x'.repeat(20_000));
   const url = `http://127.0.0.1:${site.address().port}/`;
@@ -197,7 +218,7 @@ test('pages: DevTools throttles CPU about 4× and slows the network', async (t) 
         const r = await constrainPage(page, settings, { calibrate: true });
         console.log(`a Playwright page: ${r.cpu.achieved}× (${r.cpu.baselineMs} ms -> ${r.cpu.constrainedMs} ms; pairs ${r.cpu.factors.join(', ')})`);
         assert.equal(r.cpu.rate, 4);
-        assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×`);
+        assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
         const ms = await fetchMs(page);
         assert.ok(ms >= 290, `a fetch took ${ms.toFixed(0)} ms under 300 ms of latency`);
         const inTree = await constrainPage(await b.newPage(), { ...settings, tree: { cpu: 'duty-cycle' } });
@@ -224,7 +245,7 @@ test('pages: DevTools throttles CPU about 4× and slows the network', async (t) 
           const r = handle.applied.find((a) => a.url.startsWith(url));
           assert.ok(r, `the page at ${url} was constrained: ${JSON.stringify(handle.applied.map((a) => a.url))}`);
           console.log(`a page on its debugging port: ${r.cpu.achieved}× (${r.cpu.baselineMs} ms -> ${r.cpu.constrainedMs} ms; pairs ${r.cpu.factors.join(', ')})`);
-          assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×`);
+          assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
           const ms = await fetchMs(page);
           assert.ok(ms >= 290, `a fetch took ${ms.toFixed(0)} ms under 300 ms of latency`);
         } finally { await handle.close(); }
@@ -263,8 +284,9 @@ test('flow-review constrain: the whole tree runs about 4× slower, proven by mea
     assert.ok(summary.cpu.achieved >= 3.6 && summary.cpu.achieved <= 4.4, `measured ${summary.cpu.achieved}×, not within 4× ±10%`);
     assert.equal(summary.cpu.calibration.length, summary.cpu.corrections + 1, 'every measurement is in the summary');
     assert.equal(summary.cpu.calibration.at(-1).achieved, summary.cpu.achieved, 'and the last is the factor reported');
-    assert.ok(summary.cpu.factors.length >= 3 && summary.cpu.factors.length <= 9, `three to nine pairs a measurement: ${summary.cpu.factors.length}`);
+    assert.ok(summary.cpu.factors.length >= 3 && summary.cpu.factors.length <= 15, `three to fifteen pairs a measurement: ${summary.cpu.factors.length}`);
     assert.equal(summary.cpu.burst.within, true);
+    assert.ok(summary.cpu.burst.rounds >= 4 && summary.cpu.burst.rounds <= 20, `four to twenty rounds of short tasks: ${summary.cpu.burst.rounds}`);
     assert.ok(summary.cpu.burst.achieved >= 3 && summary.cpu.burst.achieved <= 5, `10 ms tasks measured ${summary.cpu.burst.achieved}×`);
     assert.equal(summary.cpu.dutyCycle, true, 'every CPU mechanism has a duty cycle, so short tasks are slowed from their start');
     assert.equal(summary.ok, true);
@@ -287,7 +309,7 @@ test('flow-review constrain: the whole tree runs about 4× slower, proven by mea
   }
 });
 
-test("flow-review constrain: the platform's other CPU mechanism", { skip: process.platform === 'darwin' && 'macOS has only the duty cycle', timeout: 150_000 }, async () => {
+test("flow-review constrain: the platform's other CPU mechanism", { skip: process.platform === 'darwin' && 'macOS has only the duty cycle', timeout: CALIBRATION_LIMIT }, async () => {
   const other = process.platform === 'win32' ? ['hard-cap', 'job-cpu-rate'] : ['duty-cycle', 'duty-cycle'];
   const summaryFile = path.join(scratch, 'other.json');
   const r = await runConstrain(['constrain', '--cpu-mechanism', other[0], '--summary', summaryFile, '--', 'node', '-e', '0']);
@@ -304,7 +326,7 @@ test("flow-review constrain: the platform's other CPU mechanism", { skip: proces
 // The defect this gate exists for, planted: a hard cap alone, over a window long enough (Windows' own, or a Linux cgroup
 // period of 100 ms) that a 10 ms task after idle runs at full speed. Long work measures about 4×; the short tasks
 // don't, so the command doesn't run.
-test('a constraint that lets short tasks run at full speed is refused, and the command never runs', { skip: (process.platform === 'darwin' && 'macOS has no hard cap to plant it in') || (process.platform === 'linux' && process.env.CI !== 'true' && 'the cgroup needs CI'), timeout: 150_000 }, async () => {
+test('a constraint that lets short tasks run at full speed is refused, and the command never runs', { skip: (process.platform === 'darwin' && 'macOS has no hard cap to plant it in') || (process.platform === 'linux' && process.env.CI !== 'true' && 'the cgroup needs CI'), timeout: CALIBRATION_LIMIT }, async () => {
   const marker = path.join(scratch, 'escaped-ran');
   fs.rmSync(marker, { force: true });
   const summary = await launchConstrained(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`], {
@@ -322,7 +344,7 @@ test('a constraint that lets short tasks run at full speed is refused, and the c
   assert.equal(fs.existsSync(marker), false, 'the command never ran');
 });
 
-test("a constraint the calibration can't bring to its factor is refused after its corrections, and the command never runs", { timeout: 120_000 }, async () => {
+test("a constraint the calibration can't bring to its factor is refused after its corrections, and the command never runs", { timeout: CALIBRATION_LIMIT }, async () => {
   // The defect planted: a duty cycle with a 4 s period. Each timing starts as the cycle starts again, so the loop's
   // ~150 ms runs inside one long run at full speed, whatever the ratio (at most 12, a run of 333 ms): long work measures
   // about 1×, and no correction can bring it to 4×.
@@ -342,7 +364,7 @@ test("a constraint the calibration can't bring to its factor is refused after it
   assert.equal(fs.existsSync(marker), false, 'the command never ran');
 });
 
-test('a harness lifts the constraint for its own unconstrained timings and puts it back as calibrated', { timeout: 120_000 }, async () => {
+test('a harness lifts the constraint for its own unconstrained timings and puts it back as calibrated', { timeout: CALIBRATION_LIMIT }, async () => {
   const file = path.join(scratch, 'lift.jsonl');
   for (const f of [file, `${file}.stop`]) fs.rmSync(f, { force: true });
   const { iterations } = baseline(350);

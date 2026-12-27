@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { pairedFactor, nextCorrection, converge, within, medianError, enoughPairs } from '../lib/constrain-calibrate.mjs';
+import { pairedFactor, roundsFactor, nextCorrection, converge, within, medianError, enoughPairs, enoughRounds } from '../lib/constrain-calibrate.mjs';
 
 test('a paired factor is the median of each pair, so a slow moment slows both halves and cancels', () => {
   // The runner ran at half speed for the second pair: a single baseline (100 ms) would read 8× there.
@@ -21,6 +21,36 @@ test('a paired factor is the median of each pair, so a slow moment slows both ha
 test('a pair without a timing is left out, and none left gives no factor', () => {
   assert.deepEqual(pairedFactor([100, 0, NaN], [400, 300, 500]).factors, [4]);
   assert.equal(pairedFactor([0], [400]).achieved, null);
+});
+
+test("short tasks count against their own round, so a computer that changes speed between rounds doesn't move the factor (#217)", () => {
+  // As a macOS runner ran them: it got a third faster during the third round. One median of each side read 14.7 ms -> 42.6 ms,
+  // 2.9×, and the run was refused; the constraint was right, and measured 3.85× on long work.
+  const m = roundsFactor([
+    { base: [14.9, 14.8, 14.8], constrained: [36.1, 55.7, 55.5, 48.0] },
+    { base: [14.6, 13.8, 14.7], constrained: [51.2, 44.8, 57.3, 54.1] },
+    { base: [14.7, 18.1, 10.9], constrained: [41.4, 42.6, 33.9, 35.9] },
+    { base: [10.9, 10.9, 10.9], constrained: [36.2, 36.9, 33.1, 41.7] },
+  ]);
+  assert.ok(m.constrainedMs / m.baselineMs < 3, 'one median of each side is outside ±25%');
+  assert.ok(within(m.achieved, 4, 0.25), `${m.achieved}×`);
+  // The same tasks on a computer whose speed never changes, and with the change in the other direction.
+  const at = (speeds, factor) => roundsFactor(speeds.map((k) => ({ base: [10 * k, 10 * k, 10 * k], constrained: [36, 40, 40, 44].map((ms) => (ms * k * factor) / 4) })));
+  for (const speeds of [[1, 1, 1, 1], [1.4, 1.4, 1, 1], [1, 1, 1.4, 1.4], [1, 1.4, 1, 1.4]]) assert.equal(at(speeds, 4).achieved, 4, speeds.join());
+  // A constraint that lets short tasks through still reads as it is.
+  assert.equal(at([1.4, 1.4, 1, 1], 1.2).achieved, 1.2);
+});
+
+test('short tasks take four rounds, more while the rounds scatter, and at most twenty', () => {
+  assert.equal(enoughRounds([4, 4.02, 3.98]), false, 'never fewer than four');
+  assert.equal(enoughRounds([4, 4.02, 3.98, 4.1]), true, 'four that agree are enough');
+  const wild = Array.from({ length: 20 }, (_, i) => [2.6, 5.6, 4, 3.1][i % 4]);
+  for (const n of [4, 10, 19]) assert.equal(enoughRounds(wild.slice(0, n)), false, `${n} that scatter are not`);
+  assert.equal(enoughRounds(wild), true, 'twenty is the most');
+  // Tasks that agree within each round, in rounds that don't: one factor a round shows the scatter.
+  const { factors } = roundsFactor([8, 10, 12, 14].map((ms) => ({ base: [ms, ms, ms], constrained: [40, 40, 40, 40] })));
+  assert.deepEqual(factors, [5, 4, 3.33, 2.86]);
+  assert.equal(enoughRounds(factors), false);
 });
 
 test('a correction is the plain ratio first, bounded to 2× either way', () => {
@@ -63,13 +93,15 @@ test("a median's error grows with the pairs' scatter and shrinks with their numb
   assert.ok(medianError([3, 4, 5, 3, 4, 5, 3, 4, 5]) < loose, 'more pairs, a more precise median');
 });
 
-test('a measurement takes three pairs, more while they scatter, and at most nine', () => {
+test('a measurement takes three pairs, more while they scatter, and at most fifteen', () => {
   const precision = 0.025;
   assert.equal(enoughPairs([4, 4.02], { precision }), false, 'never fewer than three');
   assert.equal(enoughPairs([4, 4.02, 3.98], { precision }), true, 'three that agree are enough');
   assert.equal(enoughPairs([3, 4, 5.5], { precision }), false, 'three that scatter are not');
   assert.equal(enoughPairs([3, 4, 4.05], { precision }), false, 'nor three of which two agree and one is far off');
-  assert.equal(enoughPairs([3, 4, 5.5, 3.1, 6, 2.8, 4.4, 5, 3.3], { precision }), true, 'nine is the most');
+  const wild = [3, 4, 5.5, 3.1, 6, 2.8, 4.4, 5, 3.3, 5.8, 2.9, 4.1, 5.2, 3.4, 4.6];
+  assert.equal(enoughPairs(wild.slice(0, 14), { precision }), false, 'nor fourteen that scatter as much');
+  assert.equal(enoughPairs(wild, { precision }), true, 'fifteen is the most');
 });
 
 test('4× ±10% is 3.6× to 4.4×, both ends included', () => {

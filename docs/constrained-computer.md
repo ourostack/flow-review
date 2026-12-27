@@ -40,9 +40,9 @@ launched or a page is reached. To slow only the network of pages on your own com
 - **The calibration is a bounded loop in the constrained process.** It is a fixed number of iterations of integer
   arithmetic on one thread, sized to take about 150 ms here, run in the gate, which is the first process of the
   constrained tree, not in a separate load generator. The gate sizes it before the constraint (under a second of one
-  core), then times it in pairs, once with the constraint lifted and once under it (three to nine pairs a
-  measurement, up to seven measurements when it corrects); and twelve tasks of about 10 ms with the constraint lifted
-  and sixteen under it, each sent by the constraining process with an idle gap before it. It never runs on more than one thread, and it ends before the command starts.
+  core), then times it in pairs, once with the constraint lifted and once under it (three to fifteen pairs a
+  measurement, up to seven measurements when it corrects); and tasks of about 10 ms in four to twenty rounds, three with
+  the constraint lifted and four under it in each, up to three times over when they miss, each task sent by the constraining process with an idle gap before it. It never runs on more than one thread, and it ends before the command starts.
 - **Nothing it starts outlives the run.** The gate leads a process group (POSIX) or is in a job (Windows, which closes
   the job and every process in it when the run ends) or a cgroup (Linux in CI). When the command ends, when the run
   times out, and when the constraining process exits, the whole tree is killed: the process group, every descendant the
@@ -95,24 +95,27 @@ the app never feels the pressure of being near it.
 
 **CPU.** `flow-review constrain` starts a small gate process, sizes a fixed loop in it, puts it under the constraint
 and times the loop in adjacent pairs: once with the constraint lifted (the duty cycle held with the tree running, a
-hard cap set to no limit), then once under it. A measurement is three pairs, and more, up to nine, while they scatter
-too much for their median to be known to within ±2.5% (a busy computer's pairs scatter). Each lift is answered once it has taken
+hard cap set to no limit), then once under it. A measurement is three pairs, and more, up to fifteen, while they scatter
+too much: until the median's standard error is within 2.5% (a busy computer's pairs scatter). Each lift is answered once it has taken
 effect (within 20 ms, as the duty cycle's runs and pauses are cut short for it), and one not answered within 2 s fails
 the run. The median of the pairs' factors is the
-slowdown achieved on long work. A median is unmoved by a minority of wild pairs, up to one of three or four of nine,
+slowdown achieved on long work. A median is unmoved by a minority of wild pairs, up to one of three or seven of fifteen,
 however wild (a pair caught by a moment's load reads 2.9× or 4.8× among 4.0s). They still count in the scatter (the
 larger of the pairs' standard deviation and their scaled median absolute deviation), so a measurement with them takes
-more pairs. At nine the median is taken however the pairs scatter, and the correction and the ±10% check judge it: a
+more pairs. At fifteen the median is taken however the pairs scatter, and the correction and the ±10% check judge it: a
 majority of disturbed pairs moves the median, and a run whose last measurement is outside ±10% doesn't go ahead. Both halves of a pair run on the computer as it is at that moment, so a runner that
 slows down for a while (another virtual machine on its host, its own background work) slows both and isn't taken for
 the constraint; one baseline taken before the constraint and compared with every later reading took it for exactly
 that. Only then does the gate start the command, so the command and everything it starts are constrained from their
-first instruction. Then it times short tasks, as an app's clicks, keys and view switches are: twelve of about 10 ms with
-the constraint lifted and sixteen under it, in four rounds of three and four so load that comes and goes falls on both
-sides, each sent to the gate as a message after an idle gap of 20 to 32 ms and
-timed by the constraining process from sending it to the gate's answer. A tree that is stopped when its task arrives
+first instruction. Then it times short tasks, as an app's clicks, keys and view switches are: tasks of about 10 ms in
+rounds, three with the constraint lifted and then four under it, so load that comes and goes falls on both sides. A
+measurement is four rounds, and more, up to twenty (`cpu.burst.rounds`), until the standard error of
+the rounds' median is within 4%; at twenty the median is taken however they scatter. Each task is sent to the gate as a message after an idle gap of 20 to 32 ms and
+is timed by the constraining process from sending it to the gate's answer. A tree that is stopped when its task arrives
 answers late, as a slow computer does, and the timing doesn't depend on the gate's own timers, which wake on a 15.6 ms
-tick in a windowless Windows process. The factor is the ratio of the two medians. When long work is more than ±10%
+tick in a windowless Windows process. Each constrained task counts
+against the median of its own round's unconstrained ones, and the factor is the median of those, so a runner that
+changes speed between rounds changes both sides. When long work is more than ±10%
 (`--tolerance`) from the profile's, or short tasks more than ±25% (`--burst-tolerance`), the command doesn't run and
 the exit code is 4, and the error says what each measured and after how many corrections: an app's interactions are
 short tasks, and a constraint that slowed only
@@ -159,8 +162,8 @@ one, it corrects both.
   a quarter of a second of starting. If the constraining process is killed outright (`SIGKILL`), it can't clean up:
   the tree may be left stopped, using no CPU; `kill -KILL -<pid>` ends it.
 - Browser pages: `Emulation.setCPUThrottlingRate`, as DevTools' CPU throttling. `constrainPage(page, settings,
-  { calibrate: true })` measures it too: the loop is timed in the page unthrottled and throttled in turn, five times,
-  and the factor is the median of the five pairs (each in `cpu.factors`), so a moment when the computer runs faster or
+  { calibrate: true })` measures it too: the loop is timed in the page unthrottled and throttled in turn, five times
+  and up to fifteen while the pairs scatter, and the factor is the median of the pairs (each in `cpu.factors`), so a moment when the computer runs faster or
   slower than usual isn't taken for the slowdown. A page whose processes are already in a constrained tree isn't
   throttled again, so nothing is slowed twice. Chromium slows a page in slices: on Windows it suspends the page's main
   thread for about 165 µs of every 210 (measured about 4.4×); on Linux and macOS a thread signals the main thread
@@ -228,8 +231,8 @@ under `flow-review constrain`. From code, `launchConstrained(command, args, { pr
 the command line does and returns `{ ready, done, stop, lift, restore }`; `startDelayProxy({ latencyMs, downKbps,
 upKbps })` is the proxy on its own.
 
-Pass `retryBurst: false` to measure short tasks exactly once and refuse an out-of-tolerance result without another
-attempt. The long-work correction limit and both tolerances stay the same.
+Pass `retryBurst: false` to measure short tasks exactly once (one measurement of four to twenty rounds) and refuse an
+out-of-tolerance result without another attempt. The long-work correction limit and both tolerances stay the same.
 
 A harness that measures something the calibration can't reach (an app's own web view, say) can pair its timings the
 same way: `await run.lift()` lets the whole tree run unconstrained (the controls the calibration lifts: the duty cycle
