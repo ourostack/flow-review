@@ -96,7 +96,7 @@ the app never feels the pressure of being near it.
 **CPU.** `flow-review constrain` starts a small gate process, sizes a fixed loop in it, puts it under the constraint
 and times the loop in adjacent pairs: once with the constraint lifted (the duty cycle held with the tree running, a
 hard cap set to no limit), then once under it. A measurement is three pairs, and more, up to fifteen, while they scatter
-too much for their median to be known to within ±2.5% (a busy computer's pairs scatter). Each lift is answered once it has taken
+too much: until the median's standard error is within 2.5% (a busy computer's pairs scatter). Each lift is answered once it has taken
 effect (within 20 ms, as the duty cycle's runs and pauses are cut short for it), and one not answered within 2 s fails
 the run. The median of the pairs' factors is the
 slowdown achieved on long work. A median is unmoved by a minority of wild pairs, up to one of three or seven of fifteen,
@@ -109,8 +109,8 @@ the constraint; one baseline taken before the constraint and compared with every
 that. Only then does the gate start the command, so the command and everything it starts are constrained from their
 first instruction. Then it times short tasks, as an app's clicks, keys and view switches are: tasks of about 10 ms in
 rounds, three with the constraint lifted and then four under it, so load that comes and goes falls on both sides. A
-measurement is four rounds, and more, up to twenty (`cpu.burst.rounds`), while they scatter too much for their median to
-be known to within 4%. Each task is sent to the gate as a message after an idle gap of 20 to 32 ms and
+measurement is four rounds, and more, up to twenty (`cpu.burst.rounds`), until the standard error of
+the rounds' median is within 4%; at twenty the median is taken however they scatter. Each task is sent to the gate as a message after an idle gap of 20 to 32 ms and
 is timed by the constraining process from sending it to the gate's answer. A tree that is stopped when its task arrives
 answers late, as a slow computer does, and the timing doesn't depend on the gate's own timers, which wake on a 15.6 ms
 tick in a windowless Windows process. Each constrained task counts
