@@ -1,44 +1,10 @@
-name: probe-main-26-217-28
+name: probe-cls-28
 on:
   push:
-    branches: ['probe/main-26-217-28**']
+    branches: ['probe/cls-28**']
 permissions:
   contents: read
 jobs:
-  constrain:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-        what: [calibrate, tests]
-        n: [1, 2, 3]
-        exclude:
-          - { os: ubuntu-latest, n: 3 }
-          - { os: windows-latest, n: 3 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 22, cache: npm }
-      - run: npm ci --no-audit --no-fund
-      - if: matrix.what == 'calibrate'
-        run: node probe/calibrate.mjs 35
-      - if: matrix.what == 'calibrate' && always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with: { name: "cal-${{ matrix.os }}-${{ matrix.n }}", path: probe-calibrate.jsonl }
-      - if: matrix.what == 'tests'
-        run: npx playwright install --only-shell chromium
-      - if: matrix.what == 'tests'
-        shell: bash
-        run: |
-          end=$((SECONDS + 2400)); i=0
-          while [ $SECONDS -lt $end ]; do i=$((i+1))
-            node --test --test-reporter=tap --test-name-pattern='DevTools throttles|whole tree runs|a harness lifts' test/constrain/constrain.test.mjs > out.txt 2>&1 || true
-            grep -E '^(not )?ok .*(DevTools|whole tree|harness)' out.txt | grep -v SKIP | sed "s/^/RESULT $i /"
-            if grep -q '^not ok' out.txt; then grep -E "error:|not allowed|didn't run|page measured|lifted .*ms|page: |port: |measured" out.txt | cut -c1-400 | sed "s/^/DETAIL $i /"; fi
-          done
   cls:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -52,9 +18,7 @@ jobs:
       - name: The old page, idle and then with every core busy
         env: { FLOW_REVIEW_ENGINE: webkit }
         run: |
-          echo "IDLE"; node probe/cls.mjs 150
+          echo "IDLE"; node probe/cls.mjs 500
           for i in $(seq 16); do (while :; do :; done) & done
-          echo "BUSY"; node probe/cls.mjs 150
-          echo "TEST ON MAIN, BUSY"
-          for i in $(seq 40); do node --test --test-name-pattern='^cls$' test/checks.test.mjs > o.txt 2>&1 && echo "RESULT test ok" || { echo "RESULT test FAILED"; grep -E "error:|cls" o.txt | head -5; }; done
+          echo "BUSY"; node probe/cls.mjs 500
           kill $(jobs -p) 2>/dev/null || true
