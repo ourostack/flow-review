@@ -178,6 +178,45 @@ test('cls', async () => {
   await bad.context().close();
 });
 
+// Content that moves on the page's third frame, so whatever the runner's speed it was drawn before it moved, and well
+// inside the page's first half second.
+const shiftOnThirdFrame = '<main><p>Top</p><p>Below</p></main><script>let n = 0; const each = () => { if (++n < 3) { requestAnimationFrame(each); return; } window.shiftedAt = performance.now(); const d = document.createElement("div"); d.style.height = "300px"; d.textContent = "late"; document.querySelector("main").prepend(d); }; requestAnimationFrame(each);</script>';
+const clsOf = async (page) => {
+  await page.waitForFunction(() => window.shiftedAt !== undefined);
+  await page.waitForTimeout(300);
+  return checks.cls(page);
+};
+
+test('cls: a shift as the page opens counts, whether the page was set or gone to (#28)', async () => {
+  const set = await pageWith(shiftOnThirdFrame);
+  const measuredSet = await clsOf(set);
+  assert.equal(failing(measuredSet).length, 1, `set: ${JSON.stringify(measuredSet)}`);
+  // A page gone to keeps its listeners from the start, so it hears the resize WebKit sends as a page opens.
+  await set.route('http://page.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><title>Opened</title></head><body>${shiftOnThirdFrame}</body></html>` }));
+  await set.goto('http://page.test/');
+  const measuredOpened = await clsOf(set);
+  assert.equal(failing(measuredOpened).length, 1, `gone to: ${JSON.stringify(measuredOpened)}`);
+  await set.context().close();
+});
+
+test('cls: a resize event at the size the page already has excuses nothing, and a new size still does', async () => {
+  const page = await pageWith('<style>aside{height:0}@media (max-width:500px){aside{height:300px}}</style><main><aside></aside><p>Top</p><p>Below</p></main>');
+  await page.waitForTimeout(600);
+  // The reflow of a new viewport size is the resize's own, not a shift.
+  await page.setViewportSize({ width: 400, height: 600 });
+  await page.waitForTimeout(700);
+  const resized = await checks.cls(page);
+  assert.equal(failing(resized).length, 0, JSON.stringify(resized));
+  await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => {
+    dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => { const d = document.createElement('div'); d.style.height = '200px'; document.querySelector('main').prepend(d); res(); });
+  })));
+  await page.waitForTimeout(300);
+  const shifted = await checks.cls(page);
+  assert.equal(failing(shifted).length, 1, JSON.stringify(shifted));
+  await page.context().close();
+});
+
 test('jank: long tasks and slow frames in motion', async () => {
   const good = await pageWith('<main><p>Calm</p></main>');
   await good.waitForTimeout(200);
