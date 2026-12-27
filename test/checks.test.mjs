@@ -199,21 +199,26 @@ test('cls: a shift as the page opens counts, whether the page was set or gone to
   await set.context().close();
 });
 
-test('cls: a resize event at the size the page already has excuses nothing, and a new size still does', async () => {
-  const page = await pageWith('<style>aside{height:0}@media (max-width:500px){aside{height:300px}}</style><main><aside></aside><p>Top</p><p>Below</p></main>');
-  await page.waitForTimeout(600);
-  // The reflow of a new viewport size is the resize's own, not a shift.
-  await page.setViewportSize({ width: 400, height: 600 });
-  await page.waitForTimeout(700);
-  const resized = await checks.cls(page);
-  assert.equal(failing(resized).length, 0, JSON.stringify(resized));
-  await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => {
+test('cls: a resize event at the size the page already has excuses no shift', async () => {
+  const page = await pageWith('<main><p>Top</p><p>Below</p></main>');
+  await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
     dispatchEvent(new Event('resize'));
-    requestAnimationFrame(() => { const d = document.createElement('div'); d.style.height = '200px'; document.querySelector('main').prepend(d); res(); });
-  })));
+    requestAnimationFrame(() => { const d = document.createElement('div'); d.style.height = '300px'; document.querySelector('main').prepend(d); res(); });
+  }))));
   await page.waitForTimeout(300);
-  const shifted = await checks.cls(page);
-  assert.equal(failing(shifted).length, 1, JSON.stringify(shifted));
+  const all = await checks.cls(page);
+  assert.equal(failing(all).length, 1, JSON.stringify(all));
+  await page.context().close();
+});
+
+test("cls: a new viewport size's own reflow is no shift", async () => {
+  const page = await pageWith('<style>aside{height:0}@media (max-width:500px){aside{height:300px}}</style><main><aside></aside><p>Top</p><p>Below</p></main>');
+  await page.waitForTimeout(300);
+  await page.setViewportSize({ width: 400, height: 600 });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.querySelector('aside').offsetHeight), 300, 'the page reflowed');
+  const all = await checks.cls(page);
+  assert.equal(failing(all).length, 0, JSON.stringify(all));
   await page.context().close();
 });
 
