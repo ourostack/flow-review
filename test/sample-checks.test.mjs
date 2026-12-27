@@ -60,7 +60,27 @@ test('findings follow the Finding shape and sampleChecks runs all four', () => {
   assert.ok(bad.check === 'skeletonDwell' && bad.threshold && bad.label && bad.fix && typeof bad.measured === 'number');
 });
 
-test('startSampler records frames in a page and stop() returns them', async () => {
+/**
+ * Waits until the page's sampler has several samples, the last at least `ms` in, because a busy machine draws few frames
+ * in any fixed time. The page counts its own frames meanwhile: the sampler takes one sample a frame, so far fewer samples
+ * than frames means it's skipping them, however slowly the machine draws.
+ */
+async function sampled(page, ms = 0) {
+  const seen = await page.evaluate((ms) => new Promise((resolve) => {
+    const from = window.__frSamples.length;
+    let frames = 0;
+    const count = () => {
+      frames += 1;
+      const samples = window.__frSamples.length - from;
+      if ((samples > 4 && window.__frSamples.at(-1).t >= ms) || frames > 600) resolve({ samples, frames });
+      else requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+  }), ms);
+  assert.ok(seen.samples >= seen.frames / 3, `${seen.samples} samples in ${seen.frames} frames`);
+}
+
+test('startSampler records frames in a page and stop() returns them', { timeout: 60_000 }, async () => {
   const { chromium } = await import('playwright');
   const browser = await launchBrowser(chromium).catch(() => null);
   if (!browser) return;
@@ -68,13 +88,13 @@ test('startSampler records frames in a page and stop() returns them', async () =
     const page = await browser.newPage();
     await page.setContent('<div id=a>hello</div><div class=skeleton></div>');
     const sampler = await startSampler(page);
-    await page.waitForTimeout(200);
+    await sampled(page);
     const samples = await sampler.stop();
     assert.ok(samples.length > 3 && samples[0].skel === 1 && samples[0].text > 0);
   } finally { await browser.close(); }
 });
 
-test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a second start keeps one loop', async () => {
+test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a second start keeps one loop', { timeout: 60_000 }, async () => {
   const { chromium } = await import('playwright');
   const browser = await launchBrowser(chromium).catch(() => null);
   if (!browser) return;
@@ -88,7 +108,7 @@ test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a
     await startSampler(page);
     const framesBefore = await page.evaluate(() => window.__frames);
     const sampler = await startSampler(page);
-    await page.waitForTimeout(500);
+    await sampled(page, 500);
     const samples = await sampler.stop();
     const frames = await page.evaluate(() => window.__frames) - framesBefore;
     assert.ok(samples.length > 3 && samples.length <= frames, `one sampling loop, not two: ${samples.length} samples over ${frames} frames`);
@@ -100,7 +120,7 @@ test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a
   } finally { await browser.close(); }
 });
 
-test('startSampler({ boot }) samples the page a navigation loads', async () => {
+test('startSampler({ boot }) samples the page a navigation loads', { timeout: 60_000 }, async () => {
   const { chromium } = await import('playwright');
   const browser = await launchBrowser(chromium).catch(() => null);
   if (!browser) return;
@@ -108,7 +128,7 @@ test('startSampler({ boot }) samples the page a navigation loads', async () => {
     const page = await browser.newPage();
     const sampler = await startSampler(page, { boot: true });
     await page.goto('data:text/html,<div class=skeleton>loading</div>');
-    await page.waitForTimeout(300);
+    await sampled(page);
     const samples = await sampler.stop();
     assert.ok(samples.length > 3, `got ${samples.length} samples`);
     assert.equal(samples[0].skel, 1);

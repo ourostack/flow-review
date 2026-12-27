@@ -80,7 +80,7 @@ test('filmstrip evidence keeps every frame geometry while budgeting only finding
 test('a run under a small cap keeps what fits, records the rest, and still gives judges only pictures it has', { timeout: 180_000 }, () => {
   const out = path.join(scratch, 'run');
   fs.rmSync(out, { recursive: true, force: true });
-  const r = spawnSync(process.execPath, ['bin/flow-review.mjs', 'run', 'test/fixtures/flows/web.flow.ts', '--out', out, '--fail-on', 'none', '--cells', '390x844-light', '--evidence-max', '20KB'], { cwd: root, encoding: 'utf8', env: { ...process.env, FLOW_REVIEW_WORKERS: '1' } });
+  const r = spawnSync(process.execPath, ['bin/flow-review.mjs', 'run', 'test/fixtures/evidence-cap/cap.flow.ts', '--out', out, '--fail-on', 'none', '--cells', '390x844-light', '--evidence-max', '20KB'], { cwd: root, encoding: 'utf8', env: { ...process.env, FLOW_REVIEW_WORKERS: '1' } });
   assert.equal(r.status, 0, r.stderr);
   const report = JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8'));
   assert.deepEqual(validate('report', report), []);
@@ -100,7 +100,7 @@ test('a run under a small cap keeps what fits, records the rest, and still gives
 });
 
 test('a cap that is not a size is refused before anything runs', () => {
-  const r = spawnSync(process.execPath, ['bin/flow-review.mjs', 'run', 'test/fixtures/flows/web.flow.ts', '--out', path.join(scratch, 'bad'), '--evidence-max', 'lots'], { cwd: root, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['bin/flow-review.mjs', 'run', 'test/fixtures/evidence-cap/cap.flow.ts', '--out', path.join(scratch, 'bad'), '--evidence-max', 'lots'], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /evidence cap lots is not a size/);
   assert.equal(fs.existsSync(path.join(scratch, 'bad')), false);
