@@ -1,15 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -1311,7 +1314,8 @@ test('CDP boot capture starts with app startup and continues a named-window jour
   assert.ok(boot && boot.complete && boot.packetComplete, 'app boot packet is complete');
   assert.ok(boot.bootAttachDelayMs >= 0, 'attach delay from app process launch is explicit');
   assert.ok(boot.frames.some((frame) => frame.url === 'about:blank'), 'boot starts before app navigation');
-  assert.ok(boot.frames.some((frame) => frame.url.endsWith('/boot.html') && frame.windowName === 'boot-preview'), 'the named app page is sampled while booting');
+  assert.ok(boot.frames.some((frame) => frame.url.endsWith('/boot.html') && frame.windowName === 'boot-preview'),
+    `the named app page is sampled while booting: ${JSON.stringify({ frames: boot.frames.map((frame) => [frame.windowName, frame.url, frame.screenshotAtMs, frame.pageTimeMs]), notices: boot.notices })}`);
   assert.ok(report.filmstrips.some((strip) => strip.step === 'boot-action' && strip.frames.some((frame) => frame.windowName === 'boot-preview')));
   const findings = fs.readFileSync(path.join(cdpScratch, 'findings.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.ok(findings.some((finding) => finding.step === 'boot-done' && finding.check === 'step' && finding.pass));
@@ -1394,6 +1398,200 @@ test('a change after the page settled is a post-settle jump, though the test pro
     assert.equal(jump.geometryDelta, 44);
   } finally {
     await browser.close();
+  }
+});
+
+test('a screencast picture is matched with the page that had painted when it was taken', () => {
+  const shown = (pages, at, receivedAt = at) => pageShown([{ name: 'a', paintedAt: -Infinity }, ...pages], { at, receivedAt }).name;
+  const b = { name: 'b', paintedAt: 160, paintSeenAt: 170 };
+  assert.deepEqual([90, 157, 158.5, 159.5, 160, 200].map((at) => shown([b], at)), ['a', 'a', 'a', 'b', 'b', 'b'], 'the page before stays on screen until the next has painted');
+  assert.equal(shown([b], 150, 900), 'a', 'however late the picture comes in');
+  assert.equal(shown([{ name: 'redirects' }], 500), 'a', 'a page left before it painted was never on screen');
+  assert.equal(shown([{ name: 'redirects' }, b], 150), 'a');
+  assert.equal(shown([{ name: 'redirects' }, b], 200), 'b');
+  assert.deepEqual([290, 310].map((at) => shown([b, { name: 'unread', paintSeenAt: 300 }], at)), ['b', 'unread'], 'a page left before it could say when it painted counts from when the browser told of it');
+});
+
+test('a screencast picture can show a page the browser told of after it, but only once that page had opened', () => {
+  const a = { name: 'a', receivedAt: -Infinity };
+  const newest = (page, at, receivedAt) => newestPage([a, page], { at, receivedAt }).name;
+  const b = { name: 'b', openedAt: 800, receivedAt: 930 };
+  assert.equal(newest(b, 850, 900), 'b', 'open when the picture was taken, though told of later');
+  assert.equal(newest(b, 760, 900), 'a', 'the page before stays on screen while the next one is still loading');
+  assert.equal(newest(b, 760, 940), 'a', 'however late the picture comes in');
+  assert.equal(newest({ name: 'unread', receivedAt: 930 }, 850, 940), 'unread', 'a page that never said when it opened counts from when the browser told of it');
+  assert.equal(newest({ name: 'restored', receivedAt: 905 }, 620, 900), 'a', 'a page brought back counts from when the browser told of it');
+});
+
+test("a page's clock is compared with its browser's, which can be on another machine", () => {
+  const here = clockAhead(1000, 1000, 1002);
+  const elsewhere = clockAhead(1300, 1000, 1002);
+  assert.equal(sameClock(clockAhead(5000, 4990, 5400), here), true, 'a slow answer is no sign of another clock');
+  assert.equal(sameClock(clockAhead(5300, 5000, 5005), elsewhere), true, 'the browser is 300 ms ahead, and so is the page');
+  assert.equal(sameClock(clockAhead(5300, 5000, 5005), here), false);
+  assert.equal(sameClock(clockAhead(0, 5000, 5005), here), false, 'a page that set its own clock');
+});
+
+test('a page that opens while the screencast starts is the one its pictures show', { timeout: 60_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  const outDir = path.join(root, '.scratch/test-filmstrip-screencast-attach');
+  const url = (name) => `data:text/html,<!doctype html><title>${name}</title><main><h1>${name}</h1></main>`;
+  try {
+    for (const method of ['Page.enable', 'Page.getFrameTree', 'Page.setLifecycleEventsEnabled']) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 240 } });
+      await context.addInitScript(PAGE_SCRIPT);
+      const page = await context.newPage();
+      await page.goto(url('One'));
+      const original = context.newCDPSession;
+      context.newCDPSession = async (target) => {
+        const session = await original.call(context, target);
+        const send = session.send.bind(session);
+        session.send = async (name, params) => {
+          if (name === method) await page.goto(url('Two'));
+          return send(name, params);
+        };
+        return session;
+      };
+      const { record } = await captureTransition({ page, browser, outDir, step: 'attach', intervalMs: 100, observationMs: 200, action: async () => {} });
+      const frames = record.frames.filter((frame) => frame.captureMethod === 'cdp-screencast');
+      assert.ok(frames.length, `${method}: ${JSON.stringify(record.notices)}`);
+      for (const frame of frames) {
+        assert.deepEqual([frame.url, frame.geometry?.elements.some((element) => element.label === 'Two')], [page.url(), true], method);
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('a picture of a page that has painted nothing is told from any other', () => {
+  const png = (color, filter = 0, last = color) => {
+    const chunk = (type, body) => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length);
+      return Buffer.concat([size, Buffer.from(type), body, Buffer.alloc(4)]);
+    };
+    // Two rows of two pixels. Filtered from what is left of or above it, a pixel like the others is all zeros.
+    const same = [0, 0, 0];
+    const rows = filter === 2 ? [0, ...color, ...color, 2, ...same, ...same]
+      : filter ? [filter, ...color, ...same, filter, ...(filter === 4 ? same : color), ...same]
+        : [0, ...color, ...color, 0, ...color, ...last];
+    return Buffer.concat([Buffer.alloc(8), chunk('IHDR', Buffer.from([0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0])), chunk('IDAT', deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0))]);
+  };
+  const white = [255, 255, 255];
+  for (const filter of [0, 1, 2, 4]) assert.equal(blankPicture(png(white, filter)), true, `filter ${filter}`);
+  assert.equal(blankPicture(png([18, 18, 18])), true, 'a dark scheme\'s');
+  assert.equal(blankPicture(png([255, 0, 0])), false);
+  assert.equal(blankPicture(png(white, 0, [255, 255, 254])), false);
+  // The picture taken as a page paints is of the page it looks like.
+  const [red, nearRed, blue] = [[255, 0, 0], [250, 0, 0], [0, 0, 255]].map((color) => png(color));
+  assert.equal(likerNext(nearRed, red, blue), false);
+  assert.equal(likerNext(nearRed, blue, red), true);
+  assert.equal(likerNext(red, red, red), false, 'with nothing to tell them apart, the page before stays');
+  const early = (before, after) => showsPaint({ data: nearRed, before: before && { at: 80, data: before }, after: after && { at: after[0], data: after[1] }, paintedAt: 100 });
+  assert.equal(early(blue, null), true, 'a page that stays still sends one picture');
+  assert.equal(early(nearRed, null), false, 'the same picture again is of the page before');
+  assert.equal(early(blue, [110, red]), true);
+  assert.equal(early(red, [110, blue]), false);
+  assert.equal(early(blue, [97, red]), false, 'only the last picture before the paint can show it');
+});
+
+test('a screencast picture keeps its own page\'s geometry when others open before it is read', { timeout: 60_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  const context = await browser.newContext({ viewport: { width: 390, height: 240 }, deviceScaleFactor: 1 });
+  const outDir = path.join(root, '.scratch/test-filmstrip-screencast-navigates');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  const colors = { One: [255, 0, 0], Two: [0, 0, 255], Three: [0, 128, 0], Later: [128, 0, 128] };
+  // 'Hop' sends the browser on to 'Three' before it has painted anything.
+  // 'Later' is blank for longer than the browser keeps the page before on screen.
+  // Each page moves its heading every frame, so the screencast sends a picture of every frame.
+  const server = http.createServer((request, response) => {
+    const name = request.url.slice(1);
+    response.setHeader('content-type', 'text/html');
+    if (name === 'Hop') return void response.end('<!doctype html><title>Hop</title><script>location.replace("/Three")</script>');
+    const show = `document.body.style.cssText = 'margin:0;background:rgb(${colors[name] ?? '0,0,0'})';
+      document.body.innerHTML = '<main><h1 id="h">${name}</h1></main>';
+      let n = 0; const step = () => { h.style.marginLeft = (n++ % 60) + 'px'; requestAnimationFrame(step); }; step();`;
+    response.end(`<!doctype html><html lang="en"><title>${name}</title><body><script>${name === 'Later' ? `setTimeout(() => { ${show} }, 2500)` : show}</script></body></html>`);
+  }).listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const url = (name) => `http://127.0.0.1:${server.address().port}/${name}`;
+    await context.addInitScript(PAGE_SCRIPT);
+    const page = await context.newPage();
+    await page.goto(url('One'));
+    const pictures = new Map();
+    const original = context.newCDPSession;
+    context.newCDPSession = async (target) => {
+      const session = await original.call(context, target);
+      const on = session.on.bind(session);
+      session.on = (event, handler) => on(event, (frame) => {
+        if (event === 'Page.screencastFrame') pictures.set(frame.metadata.timestamp, frame.data);
+        handler(frame);
+      });
+      return session;
+    };
+    // A slow machine reads each picture's geometry late (#1100): here, not until the last page is up.
+    const evaluate = page.evaluate.bind(page);
+    let arrive;
+    let arrived = Promise.resolve();
+    page.evaluate = (fn, arg) => (arg === 'drain' ? arrived.then(() => evaluate(fn, arg)) : evaluate(fn, arg));
+    const pictureAfter = async (count) => { while (pictures.size <= count && !page.isClosed()) await new Promise((resolve) => setTimeout(resolve, 10)); };
+    const { record } = await captureTransition({
+      page, browser, outDir, step: 'navigates', intervalMs: 100, observationMs: 200, maxWindowMs: 40_000,
+      action: async () => {
+        arrived = new Promise((resolve) => { arrive = resolve; });
+        try {
+          await pictureAfter(pictures.size + 3);
+          // A move within the page is still the same page, at another address.
+          await evaluate(() => history.pushState(null, '', '/Settings'));
+          for (const name of ['Two', 'Hop', 'Later']) {
+            await pictureAfter(pictures.size + 3);
+            await evaluate((url) => { history.replaceState(null, '', '#leaving'); location.href = url; }, url(name));
+            await page.waitForURL(url(name === 'Hop' ? 'Three' : name));
+            await evaluate(() => new Promise((resolve) => { new PerformanceObserver(resolve).observe({ type: 'paint', buffered: true }); }));
+          }
+          await pictureAfter(pictures.size + 3);
+        } finally {
+          arrive();
+        }
+      },
+    });
+    const decoder = await context.newPage();
+    const shown = (data) => decoder.evaluate(async ({ data, colors }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const drawing = canvas.getContext('2d');
+      drawing.drawImage(image, 0, 0);
+      const pixel = drawing.getImageData(canvas.width - 5, canvas.height - 5, 1, 1).data;
+      return Object.keys(colors).find((name) => colors[name].every((value, i) => Math.abs(value - pixel[i]) < 40)) ?? 'none';
+    }, { data, colors });
+    assert.equal(record.captureMethod, 'cdp-screencast');
+    assert.deepEqual(record.errors, []);
+    const rows = [];
+    for (const frame of record.frames) {
+      const heading = frame.geometry?.elements.find((element) => element.label in colors)?.label;
+      rows.push({ picture: await shown(pictures.get(frame.captureTimestamp)), geometry: heading ?? 'none', address: new URL(frame.url).pathname.slice(1).replace('Settings', 'One') });
+    }
+    assert.ok(record.frames.some((frame) => frame.url.includes('/Settings')), 'a picture keeps the address its page had moved to');
+    assert.ok(record.notices.some((notice) => /of a page that had been left/.test(notice)), JSON.stringify(record.notices));
+    const painted = rows.filter((row) => row.picture !== 'none');
+    assert.deepEqual([...new Set(painted.map((row) => row.picture))], ['One', 'Two', 'Three', 'Later'], 'each page is in the strip');
+    assert.deepEqual(painted.filter((row) => row.geometry !== row.picture || row.address !== row.picture), [], 'every picture has its own page\'s geometry and address');
+    // A slow machine can show the others blank for a moment too.
+    const blank = rows.slice(rows.findLastIndex((row) => row.picture === 'Three')).filter((row) => row.picture === 'none');
+    assert.ok(blank.length, 'the last page is blank before it paints');
+    assert.deepEqual(blank.filter((row) => row.geometry !== 'none' || row.address !== 'Later'), [], 'a blank picture is of the page that has painted nothing yet');
+  } finally {
+    server.close();
+    await browser.close();
+    fs.rmSync(outDir, { recursive: true, force: true });
   }
 });
 
