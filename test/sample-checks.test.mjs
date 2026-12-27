@@ -134,3 +134,24 @@ test('startSampler({ boot }) samples the page a navigation loads', { timeout: 60
     assert.equal(samples[0].skel, 1);
   } finally { await browser.close(); }
 });
+
+test('stop() reports the last state of a page that has stopped drawing frames, once', { timeout: 60_000 }, async () => {
+  const { chromium } = await import('playwright');
+  const browser = await launchBrowser(chromium).catch(() => null);
+  if (!browser) return;
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div id=a class=skeleton></div>');
+    const sampler = await startSampler(page);
+    await sampled(page);
+    // The page's frames stop, as a busy machine can hold them (#1093); then the skeleton goes.
+    await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => { window.requestAnimationFrame = () => 0; setTimeout(resolve, 50); }));
+      document.getElementById('a').remove();
+    });
+    const samples = await sampler.stop();
+    assert.equal(samples.at(-1).skel, 0, 'the last sample is from after the change');
+    assert.equal(samples.at(-2).skel, 1, 'which no frame drew');
+    assert.equal((await sampler.stop()).length, samples.length, 'a second stop adds nothing');
+  } finally { await browser.close(); }
+});

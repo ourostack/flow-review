@@ -1166,7 +1166,7 @@ test('a change after the page settled is a post-settle jump, though the test pro
         // so the action ends after it (#606): only the page's own clock places the hop after the settle point.
         const at = await page.evaluate(() => {
           setTimeout(() => { document.querySelector('#note').style.marginTop = '64px'; }, 300);
-          return { at: performance.now(), documentId: window.__fr?.doc ?? String(performance.timeOrigin) };
+          return { at: performance.now(), documentId: window.__fr?.doc ?? (window.__flowReviewDocument ??= Math.random().toString(36).slice(2)) };
         });
         settled(page, at);
         const held = performance.now();
