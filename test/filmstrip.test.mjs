@@ -1393,6 +1393,40 @@ test('a screencast picture is matched with the page that had painted when it was
   assert.deepEqual([290, 310].map((at) => shown([b, { name: 'unread', paintSeenAt: 300 }], at)), ['b', 'unread'], 'a page left before it could say when it painted counts from when the browser told of it');
 });
 
+test('a page that opens while the screencast starts is the one its pictures show', { timeout: 60_000 }, async () => {
+  const browser = await launchBrowser(chromium, launchOptionsFor('chromium'));
+  const outDir = path.join(root, '.scratch/test-filmstrip-screencast-attach');
+  const url = (name) => `data:text/html,<!doctype html><title>${name}</title><main><h1>${name}</h1></main>`;
+  try {
+    for (const method of ['Page.enable', 'Page.getFrameTree', 'Page.setLifecycleEventsEnabled']) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 240 } });
+      await context.addInitScript(PAGE_SCRIPT);
+      const page = await context.newPage();
+      await page.goto(url('One'));
+      const original = context.newCDPSession;
+      context.newCDPSession = async (target) => {
+        const session = await original.call(context, target);
+        const send = session.send.bind(session);
+        session.send = async (name, params) => {
+          if (name === method) await page.goto(url('Two'));
+          return send(name, params);
+        };
+        return session;
+      };
+      const { record } = await captureTransition({ page, browser, outDir, step: 'attach', intervalMs: 100, observationMs: 200, action: async () => {} });
+      const frames = record.frames.filter((frame) => frame.captureMethod === 'cdp-screencast');
+      assert.ok(frames.length, `${method}: ${JSON.stringify(record.notices)}`);
+      for (const frame of frames) {
+        assert.deepEqual([frame.url, frame.geometry?.elements.some((element) => element.label === 'Two')], [page.url(), true], method);
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
 test('a picture of a page that has painted nothing is told from any other', () => {
   const png = (color, filter = 0, last = color) => {
     const chunk = (type, body) => {
@@ -1427,12 +1461,10 @@ test('a screencast picture keeps its own page\'s geometry when others open befor
     const name = request.url.slice(1);
     response.setHeader('content-type', 'text/html');
     if (name === 'Hop') return void response.end('<!doctype html><title>Hop</title><script>location.replace("/Three")</script>');
-    if (name === 'Later') return void response.end(`<!doctype html><title>Later</title><body><script>setTimeout(() => {
-      document.body.style.cssText = 'margin:0;background:rgb(${colors.Later})';
-      document.body.innerHTML = '<main><h1>Later</h1></main>';
-    }, 2500)</script></body>`);
-    response.end(`<!doctype html><html lang="en"><title>${name}</title><body style="margin:0;background:rgb(${colors[name] ?? '0,0,0'})"><main><h1 id="h">${name}</h1></main>
-      <script>let n = 0; const step = () => { h.style.marginLeft = (n++ % 60) + 'px'; requestAnimationFrame(step); }; step();</script></body></html>`);
+    const show = `document.body.style.cssText = 'margin:0;background:rgb(${colors[name] ?? '0,0,0'})';
+      document.body.innerHTML = '<main><h1 id="h">${name}</h1></main>';
+      let n = 0; const step = () => { h.style.marginLeft = (n++ % 60) + 'px'; requestAnimationFrame(step); }; step();`;
+    response.end(`<!doctype html><html lang="en"><title>${name}</title><body><script>${name === 'Later' ? `setTimeout(() => { ${show} }, 2500)` : show}</script></body></html>`);
   }).listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
@@ -1471,6 +1503,7 @@ test('a screencast picture keeps its own page\'s geometry when others open befor
             await page.waitForURL(url(name === 'Hop' ? 'Three' : name));
             await evaluate(() => new Promise((resolve) => { new PerformanceObserver(resolve).observe({ type: 'paint', buffered: true }); }));
           }
+          await pictureAfter(pictures.size + 3);
         } finally {
           arrive();
         }
