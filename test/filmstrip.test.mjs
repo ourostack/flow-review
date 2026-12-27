@@ -188,6 +188,8 @@ function navigateDuringCaptures(page, urls, when) {
     const done = open;
     opened = new Promise((resolve) => { open = resolve; });
     opening = page.goto(url).then(done);
+    // A page that closes first is told of by the capture that waits for it.
+    opening.catch(() => {});
     return bytes;
   };
   return pictures;
