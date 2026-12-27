@@ -61,6 +61,16 @@ export type UiStep = StepBase & (
    * step's own `expect` is checked once the key is up.
    */
   | { act: Target & { verb: "hold"; key: string; ms?: number; during?: UiStep[] } }
+  /** A right-click at the target's center. */
+  | { act: Target & { verb: "contextmenu" } }
+  /** The pointer down on the target's center for `ms` (default 500), then up. */
+  | { act: Target & { verb: "longpress"; ms?: number } }
+  /**
+   * The pointer down on the target's center, moved in `steps` (default 8) to another target (a fifth of its height in
+   * from its top or bottom, or its center) or by `dx` and `dy`, takes the `during` steps (a capture among them runs its
+   * checks mid-drag), then up, whatever those steps did. The step's own `expect` is checked once it is up.
+   */
+  | { act: Target & { verb: "drag"; to: (Target & { at?: "top" | "center" | "bottom" }) | { dx?: number; dy?: number }; steps?: number; during?: UiStep[] } }
   | { waitFor: Target & { state?: "visible" | "hidden" | "attached" | "detached"; ms?: number } }
   | { capture: { moment: string; region?: Target } }
   | { tabTraverse: true | { within?: string; max?: number } }

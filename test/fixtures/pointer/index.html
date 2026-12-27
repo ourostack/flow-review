@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Pointer fixture</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  button { display: block; min-width: 160px; min-height: 44px; margin: 8px 0; font: inherit; touch-action: none; }
+  /* Shown only mid-drag, and too faint to read: a contrast finding at a capture there proves it was measured. */
+  #moving { color: #c8c8c8; }
+  [role="menu"] { position: fixed; top: 16px; right: 16px; border: 1px solid #111; padding: 8px; background: #fff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pointer fixture</h1>
+  <p id="order">Order: Pinned, Recent</p>
+  <div id="sections"><button data-section>Pinned</button><button data-section>Recent</button></div>
+  <p id="moving" hidden></p>
+  <button id="ada">Ada</button>
+  <button id="grace">Grace</button>
+  <p id="said">Nothing yet.</p>
+  <button id="card">Card</button>
+  <div id="menu" role="menu" aria-label="Ada" hidden><div role="menuitem" tabindex="-1">Pin</div></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const sections = $('sections');
+  const sectionAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-section]');
+  const showOrder = () => { $('order').textContent = `Order: ${[...sections.children].map((b) => b.textContent).join(', ')}`; };
+  let lifted = null;
+  let start = null;
+  let pressedAt = 0;
+  sections.addEventListener('pointerdown', (e) => {
+    lifted = e.target.closest('[data-section]');
+    $('moving').textContent = `Moving ${lifted.textContent}`;
+    $('moving').hidden = false;
+  });
+  // A header dropped on another goes above it when let go over its top half, below it otherwise.
+  addEventListener('pointerup', (e) => {
+    if (lifted) {
+      const over = sectionAt(e.clientX, e.clientY);
+      if (over && over !== lifted) {
+        const box = over.getBoundingClientRect();
+        over.insertAdjacentElement(e.clientY < box.top + box.height / 2 ? 'beforebegin' : 'afterend', lifted);
+        showOrder();
+      }
+      $('moving').hidden = true;
+      lifted = null;
+    }
+    if (start) {
+      $('said').textContent = `Moved by ${Math.round(e.clientX - start.x)}, ${Math.round(e.clientY - start.y)}`;
+      start = null;
+    }
+  });
+  $('card').addEventListener('pointerdown', (e) => { start = { x: e.clientX, y: e.clientY }; });
+  $('ada').addEventListener('contextmenu', (e) => { e.preventDefault(); $('menu').hidden = false; });
+  $('grace').addEventListener('pointerdown', () => { pressedAt = performance.now(); });
+  $('grace').addEventListener('pointerup', () => { $('said').textContent = performance.now() - pressedAt >= 400 ? 'Long pressed Grace' : 'Tapped Grace'; });
+</script>
+</body></html>

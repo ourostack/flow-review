@@ -1,0 +1,32 @@
+{
+  "schema": "flow-review/0",
+  "name": "Pointer fixture",
+  "surface": "web",
+  "app": { "start": "node test/fixtures/serve.mjs 5347 test/fixtures/pointer", "url": "http://127.0.0.1:5347/" },
+  "matrix": { "viewports": ["800x600"], "themes": ["light"], "reducedMotion": [true] },
+  "steps": [
+    { "goto": "/" },
+    { "waitFor": { "text": "Order: Pinned, Recent" } },
+    { "capture": { "moment": "before" } },
+    { "id": "menu", "act": { "role": "button", "name": "Ada", "verb": "contextmenu" }, "expect": { "role": "menu", "name": "Ada" } },
+    { "id": "longpress", "act": { "role": "button", "name": "Grace", "verb": "longpress" }, "expect": { "text": "Long pressed Grace" } },
+    {
+      "id": "drag",
+      "act": {
+        "role": "button",
+        "name": "Recent",
+        "verb": "drag",
+        "to": { "role": "button", "name": "Pinned", "at": "top" },
+        "during": [
+          { "id": "lifted", "waitFor": { "text": "Moving Recent" } },
+          { "capture": { "moment": "mid-drag" } }
+        ]
+      },
+      "expect": { "text": "Order: Recent, Pinned" }
+    },
+    { "id": "dropped", "waitFor": { "text": "Moving Recent", "state": "hidden" } },
+    { "capture": { "moment": "after" } },
+    { "id": "offset", "act": { "role": "button", "name": "Card", "verb": "drag", "to": { "dx": 40, "dy": 30 }, "steps": 4 }, "expect": { "text": "Moved by 40, 30" } }
+  ],
+  "checks": { "only": ["errors", "contrast"] }
+}
