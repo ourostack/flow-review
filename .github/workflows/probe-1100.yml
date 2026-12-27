@@ -1,0 +1,24 @@
+name: probe-1100
+on:
+  push:
+    branches: ['probe/576-1100-**']
+permissions:
+  contents: read
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { load: [0, 16] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps --only-shell chromium
+      - run: |
+          node --test test/filmstrip.test.mjs > t.txt 2>&1 || true
+          grep -E '^# (pass|fail)|^not ok' t.txt | sed 's/^/P1100 TOTAL TEST /'; grep -A40 '^not ok' t.txt | cut -c1-1500 | sed 's/^/P1100 T /' || true
+      - run: |
+          for i in $(seq ${{ matrix.load }}); do (while :; do :; done) & done
+          node probe-1100.mjs
+          kill $(jobs -p) 2>/dev/null || true
