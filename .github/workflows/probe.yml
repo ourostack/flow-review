@@ -1,0 +1,25 @@
+name: probe-cls-28-old-page
+on:
+  push:
+    branches: ['probe/cls-28-old-page**']
+permissions:
+  contents: read
+jobs:
+  cls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env: { FLOW_REVIEW_ENGINE: webkit }
+    strategy: { fail-fast: false, matrix: { v: [main, fix] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps webkit > /dev/null
+      - run: |
+          if [ ${{ matrix.v }} = main ]; then git checkout 1034f37 -- lib/page.js; fi
+          node probe/cls.mjs 600
+          for i in $(seq 16); do (while :; do :; done) & done
+          node probe/cls.mjs 600
+          kill $(jobs -p) 2>/dev/null || true
