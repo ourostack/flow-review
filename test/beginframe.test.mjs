@@ -39,6 +39,7 @@ test("an animation a click starts moves on the next frame, whichever process the
       const page = await launch({ bin, width: 400, height: 200, policy: "advance" });
       try {
         for (const url of urls) {
+          // Real time without frames puts the frames behind the clock a new process starts with.
           await new Promise((resolve) => setTimeout(resolve, 1500));
           await page.goto(url);
           await page.eval(`document.querySelector("button").click()`);
