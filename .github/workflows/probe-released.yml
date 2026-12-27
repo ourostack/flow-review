@@ -1,0 +1,43 @@
+name: probe-released
+on:
+  push:
+    branches: ['probe/released-**']
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { version: ['v0.6.22', 'v0.6.24'] } }
+    env: { VERSION: "${{ matrix.version }}" }
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: A page that jumps just after a resize event at the size it already has, with the installed release
+        run: |
+          set -euo pipefail
+          npm init -y > /dev/null
+          npm install --save-dev "github:ourostack/flow-review#$VERSION" > /dev/null
+          npx playwright install --with-deps webkit > /dev/null 2>&1
+          mkdir -p flows site
+          cat > site/jumps.html <<'H'
+          <!doctype html><html lang="en"><title>Jumps</title><meta name="viewport" content="width=device-width"><main><h1>Top</h1><p id="p">Below</p></main>
+          <script>const f = requestAnimationFrame; f(() => f(() => { dispatchEvent(new Event('resize')); f(() => { const d = document.createElement('div'); d.style.height = '300px'; document.querySelector('main').prepend(d); p.textContent = 'Ready'; }); }));</script></html>
+          H
+          sed "s/d.style.height = '300px'/d.style.height = '0'/" site/jumps.html > site/still.html
+          for n in jumps still; do cat > flows/$n.flow.ts <<F
+          import { defineFlow } from '@ourostack/flow-review';
+          export default defineFlow({
+            name: '$n', surface: 'web',
+            app: { start: 'python3 -m http.server 5400 --directory site', url: 'http://127.0.0.1:5400/' },
+            matrix: { viewports: ['390x844'], themes: ['light'], reducedMotion: [false] },
+            steps: [{ goto: '/$n.html', expect: { text: 'Ready' } }],
+          });
+          F
+          done
+          for i in $(seq 20); do for n in jumps still; do
+            rm -rf report; npx flow-review run "flows/$n.flow.ts" --engine webkit --only cls --fail-on none > out.txt 2>&1 || tail -3 out.txt
+            node -e "
+              const c=require('fs').readFileSync('report/findings.jsonl','utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter(f=>f.check==='cls');
+              const bad=c.find(f=>!f.pass); console.log('RESULT', process.env.VERSION, '$n', c.length?(bad?'shift '+bad.measured:'no shift'):'NO CLS ROW');"
+          done; done
