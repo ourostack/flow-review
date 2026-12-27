@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -126,6 +126,17 @@ test('an interval without a screenshot counts as captured only when every window
   assert.deepEqual(settleMissedIntervals([], samples), { missed: 0, sampleOnly: 0 });
 });
 
+test('a read that a held page kept waiting does not make the hold count as captured', () => {
+  // Slots of 100 ms. The page held its main thread from 110 to 410 ms, and a read asked for at 110 was answered at 410:
+  // timed at 260, the middle of its wait, 150 ms before the page took it.
+  const held = { window: 0, documentId: 'a', atMs: 260, pageTimeMs: 1410, uncertaintyMs: 150 };
+  const anchors = [{ window: 0, documentId: 'a', atMs: 50, pageTimeMs: 1050, uncertaintyMs: 2 }, held, { window: 1, documentId: 'a', atMs: 60, pageTimeMs: 90, uncertaintyMs: 200 }];
+  const samples = [1100, 1410, 1426, 1460, 1500].map((at) => ({ window: 0, at, geometry: { documentId: 'a' } }));
+  const slots = [{ fromMs: 200, toMs: 300, windows: [0] }, { fromMs: 300, toMs: 400, windows: [0] }];
+  assert.deepEqual(settleMissedIntervals(slots, timeUnpairedSamples(samples, surestAnchors(anchors), null)), { missed: 2, sampleOnly: 0 });
+  assert.deepEqual(surestAnchors(anchors).map((a) => [a.window, a.atMs]), [[0, 50], [1, 60]], 'each window keeps its own, however unsure');
+});
+
 test('the longest stretch without a geometry sample is measured per window', () => {
   assert.equal(longestSampleGap([]), null);
   const at = (window, documentId, pageTimeMs) => ({ window, documentId, pageTimeMs, atMs: pageTimeMs - 1000 });
@@ -139,7 +150,42 @@ test('the longest stretch without a geometry sample is measured per window', () 
     { window: 0, fromMs: 450, gapMs: 150 }, 'one that ended before it does not');
 });
 
-test('a screenshot that overruns its slot while the page draws is covered by its geometry samples, not missed', { timeout: 20_000 }, async () => {
+/**
+ * Makes one screenshot of the page stall during the action it returns, long enough to skip whole slots however slow the
+ * machine is (#576). The sampler spaces its slots by what a capture cost before the action, so `stall(widest)` gets the
+ * widest slot that cost allows, in ms, and stalls for a few of them. The action returns it too. It ends when the next
+ * screenshot starts: by then the skipped slots are counted.
+ */
+function stallOneCapture(page, intervalMs, stall) {
+  const screenshot = page.screenshot.bind(page);
+  let warmAt = null;
+  let captures = null;
+  let widest;
+  let nextCapture;
+  const nextStarted = new Promise((resolve) => { nextCapture = resolve; });
+  page.screenshot = async (options) => {
+    if (captures !== null) {
+      captures += 1;
+      if (captures === 1) await stall(widest);
+      else nextCapture();
+    }
+    const png = await screenshot(options);
+    warmAt ??= performance.now();
+    return png;
+  };
+  return async () => {
+    // A first capture over the interval is timed again, wholly after `warmAt`, and the cheaper one counts; a first one
+    // within the interval makes the slot two intervals at most. So this is never less than the slot.
+    widest = Math.max(2 * intervalMs, Math.ceil(((performance.now() - warmAt) * 1.25) / intervalMs) * intervalMs);
+    captures = 0;
+    let timer;
+    const none = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no capture followed the stalled one (${captures} started, slots of ${widest} ms at most)`)), 30_000); });
+    try { await Promise.race([nextStarted, none]); } finally { clearTimeout(timer); }
+    return widest;
+  };
+}
+
+test('a screenshot that overruns its slot while the page draws is covered by its geometry samples, not missed', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
@@ -148,27 +194,17 @@ test('a screenshot that overruns its slot while the page draws is covered by its
     // 100 ms or so).
     await page.setContent('<style>@keyframes turn { to { transform: rotate(1turn) } }</style><main><p>Visible content</p><i style="display: inline-block; animation: turn 1s linear infinite">.</i></main>');
     page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
-    const screenshot = page.screenshot.bind(page);
-    let stalls = 0;
-    let acting = false;
-    let stallOver;
-    const stalled = new Promise((resolve) => { stallOver = resolve; });
-    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    // As a slow WebKit screenshot does (#587): one capture runs 900 ms past its slot, but the page keeps drawing, so
-    // its animation-frame sampler records geometry through the slots the screenshot missed.
-    page.screenshot = async (options) => {
-      if (acting && stalls++ === 0) { await sleep(900); stallOver(); }
-      return screenshot(options);
-    };
-    // The sampler can skip frames to keep its share of the main thread down, so a 300 ms interval leaves room for
-    // several samples, and the stall runs through at least two whole slots. The action runs on well past the stall, so the sampler meets the slots it missed.
+    // As a slow WebKit screenshot does (#587): one capture runs past its slot, but the page keeps drawing, so its
+    // animation-frame sampler records geometry through the slots the screenshot missed. The sampler can skip frames to
+    // keep its share of the main thread down, so a 300 ms interval leaves room for several samples.
+    const action = stallOneCapture(page, 300, (widest) => new Promise((resolve) => setTimeout(resolve, 2 * widest)));
     const covered = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'covered',
-      action: () => { acting = true; return Promise.race([stalled.then(() => sleep(800)), sleep(4000)]); },
-      intervalMs: 300, observationMs: 600, maxWindowMs: 5000,
+      page, browser, outDir: incompleteScratch, step: 'covered', action,
+      intervalMs: 300, observationMs: 600, maxWindowMs: 40_000,
     });
+    assert.equal(covered.transitionError, undefined);
     const { record } = covered;
-    assert.equal(record.missedIntervals, 0, JSON.stringify(record.errors));
+    assert.equal(record.missedIntervals, 0, `${JSON.stringify(record.errors)}; sampled every ${record.effectiveIntervalMs} ms, longest stretch without a sample ${record.longestSampleGapMs} ms`);
     assert.ok(record.sampleOnlyIntervals > 0, `sampled every ${record.effectiveIntervalMs} ms; the stalled slots should be counted as covered only by geometry samples`);
     assert.ok(record.notices.some((n) => n.includes(`${record.sampleOnlyIntervals} scheduled frame interval`) && /no screenshot/.test(n)),
       `the record says those intervals have no screenshot: ${JSON.stringify(record.notices)}`);
@@ -253,7 +289,7 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
   }
 });
 
-test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 20_000 }, async () => {
+test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
@@ -262,40 +298,28 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const context = page.context();
     const originalCDPSession = context.newCDPSession;
     context.newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
-    const screenshot = page.screenshot.bind(page);
-    let stalls = 0;
-    let acting = false;
-    let stallOver;
-    const stalled = new Promise((resolve) => { stallOver = resolve; });
-    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    // Only the first capture after calibration, once the action has started, stalls. The sampler widens its interval
-    // to what one capture costs, which on a busy runner (and for WebKit's screenshots) can pass 180 ms (#587), so the
-    // stall is long next to any interval, and the action runs on past it so the sampler meets the slots it missed.
-    // The stall blocks the page's main thread too, so its own animation-frame sampler can't cover the slots either.
-    page.screenshot = async (options) => {
-      if (acting && stalls++ === 0) {
-        await page.evaluate(() => { const end = performance.now() + 600; while (performance.now() < end); });
-        stallOver();
-      }
-      return screenshot(options);
-    };
+    const screenshot = page.screenshot;
+    // The stall holds the page's main thread too, so its own animation-frame sampler can't cover the slots either.
+    const action = stallOneCapture(page, 40, (widest) => page.evaluate((ms) => { const end = performance.now() + ms; while (performance.now() < end); }, 3 * widest));
     const missed = await captureTransition({
-      page, browser, outDir: incompleteScratch, step: 'missed',
-      action: () => { acting = true; return Promise.race([stalled.then(() => sleep(300)), sleep(2500)]); },
-      intervalMs: 40, observationMs: 400, maxWindowMs: 3000,
+      page, browser, outDir: incompleteScratch, step: 'missed', action,
+      intervalMs: 40, observationMs: 400, maxWindowMs: 40_000,
     });
+    assert.equal(missed.transitionError, undefined);
+    const stallMs = 3 * missed.transitionResult;
     assert.ok(missed.record.missedIntervals > 0, `sampled every ${missed.record.effectiveIntervalMs} ms: ${JSON.stringify(missed.record.errors)}`);
     assert.equal(missed.record.complete, false);
     assert.ok(missed.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
-    // The stall left 600 ms with no geometry at all, so a change shorter than that could be missed, and the record says so.
-    assert.ok(missed.record.longestSampleGapMs >= 550, `longest stretch without a sample: ${missed.record.longestSampleGapMs} ms`);
+    // No geometry was sampled during the stall, so a change shorter than that could be missed, and the record says so.
+    assert.ok(missed.record.longestSampleGapMs >= stallMs - 5, `longest stretch without a sample: ${missed.record.longestSampleGapMs} ms, for a ${stallMs} ms stall`);
     assert.ok(missed.record.notices.some((n) => n.includes(`no geometry was sampled for ${missed.record.longestSampleGapMs} ms`) && /shorter than that can be missed/.test(n)),
       JSON.stringify(missed.record.notices));
 
     page.screenshot = screenshot;
     const timeout = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'timeout',
-      action: () => new Promise((resolve) => setTimeout(resolve, 300)),
+      // The window is never shorter than one slot, so the action outlasts any slot this machine is likely to need.
+      action: () => new Promise((resolve) => setTimeout(resolve, Math.max(1000, 4 * missed.record.effectiveIntervalMs))),
       intervalMs: 40, observationMs: 100, maxWindowMs: 80,
     });
     assert.equal(timeout.record.truncated, true);

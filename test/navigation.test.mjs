@@ -19,7 +19,11 @@ test('a page holding an event stream open adds no wait to a goto, unless the flo
   const gotos = (flow) => findings.filter((f) => f.flow === `Stream fixture: ${flow}` && f.check === 'step' && f.measured === 'goto');
   for (const flow of ['load', 'a target']) {
     assert.equal(gotos(flow).length, 3);
-    for (const f of gotos(flow)) assert.ok(f.pass && f.ms < 1500, `${flow}: ${f.step} took ${f.ms} ms`);
+    assert.ok(gotos(flow).every((f) => f.pass));
+    // The stream is open on every page, so waiting for it would slow every goto. A busy machine slows some of them (#576),
+    // so the fastest is the one that shows whether it waited.
+    const times = gotos(flow).map((f) => f.ms);
+    assert.ok(Math.min(...times) < 1500, `${flow}: the gotos took ${times.join(', ')} ms`);
   }
   // The stream holds the network busy: opted in, networkidle waits out its 3 s on every goto.
   for (const f of gotos('networkidle')) assert.ok(f.pass && f.ms >= 2900, `networkidle: ${f.step} took ${f.ms} ms`);
