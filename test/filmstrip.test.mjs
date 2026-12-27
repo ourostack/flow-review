@@ -269,7 +269,7 @@ for (const [closes, when] of [['while its frame is taken', 'before the picture']
   });
 }
 
-test('a read that is never answered ends when its page closes', { timeout: 60_000 }, async () => {
+test('a read that is never answered ends when its page closes or crashes', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
@@ -278,6 +278,11 @@ test('a read that is never answered ends when its page closes', { timeout: 60_00
     const read = assert.rejects(observe(page), /the page closed before it could be read/);
     await page.close();
     await read;
+    const crashes = await browser.newPage();
+    crashes.evaluate = () => new Promise(() => {});
+    const cut = assert.rejects(observe(crashes), /the page crashed before it could be read/);
+    crashes.emit('crash', crashes);
+    await cut;
   } finally {
     await browser.close();
   }
