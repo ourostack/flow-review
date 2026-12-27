@@ -68,6 +68,27 @@ jobs:
       # The constrained-computer tests measure speed, so they run alone, on each platform, in the constrain job.
       - run: node --test test/*.test.mjs
 
+  # How flows load depends on Node's own module loader, which changed within Node 22: the oldest version the package
+  # supports, and Node 24, beside the newest 22 that the other jobs run on.
+  node:
+    name: loading flows (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22.18.0, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node --test test/commonjs-project.test.mjs test/installed.test.mjs
+
   # The engine-parity tests on macOS, where Playwright's WebKit is closest to WKWebView: the WebKit-only wheel stall
   # fails there too, and the measurements WebKit takes another way agree with Chromium's.
   webkit-mac:
