@@ -1,0 +1,24 @@
+name: probe-released
+on:
+  push:
+    branches: ['probe/released-**']
+permissions:
+  contents: read
+jobs:
+  busy:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env: { VERSION: "v0.6.25" }
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The installed release, constraining a command on a Mac with three busy threads
+        run: |
+          npm init -y > /dev/null
+          npm install --save-dev "github:ourostack/flow-review#$VERSION" > /dev/null
+          for i in 1 2 3; do (while :; do :; done) & done
+          end=$((SECONDS + 1800)); while [ $SECONDS -lt $end ]; do
+            npx flow-review constrain --summary s.json -- node -e 0 > o.txt 2>&1; c=$?
+            node -e "const s=JSON.parse(require('fs').readFileSync('s.json','utf8')); console.log('RESULT', process.env.VERSION, 'exit $c', 'long', s.cpu.achieved, 'short', s.cpu.burst.achieved, 'rounds', s.cpu.burst.rounds, 'attempts', s.cpu.burst.attempts, s.error ?? 'ok')"
+          done
+          kill $(jobs -p) 2>/dev/null || true
