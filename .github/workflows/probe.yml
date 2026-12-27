@@ -1,0 +1,33 @@
+name: probe-cls-28-fix
+on:
+  push:
+    branches: ['probe/cls-28-fix**']
+permissions:
+  contents: read
+jobs:
+  cls:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-latest, engine: webkit }, { os: ubuntu-latest, engine: chromium }] } }
+    env: { FLOW_REVIEW_ENGINE: "${{ matrix.engine }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - name: The new tests with main's sampler and with the fix, idle and busy
+        run: |
+          cp lib/page.js /tmp/fix.js
+          curl -fsSL https://raw.githubusercontent.com/ourostack/flow-review/1034f37/lib/page.js -o /tmp/main.js
+          once() { node --test --test-reporter=tap --test-name-pattern='^cls' test/checks.test.mjs > o.txt 2>&1 || true; grep -E '^(not )?ok' o.txt | sed "s/^/RESULT $1 $2 /"; grep -E 'error:' o.txt | sed "s/^/DETAIL $1 $2 /" || true; }
+          both() { for i in $(seq $2); do cp /tmp/main.js lib/page.js; [ $i -le 15 ] && once main $1; cp /tmp/fix.js lib/page.js; once fix $1; done; }
+          both idle 50
+          for i in $(seq 16); do (while :; do :; done) & done
+          both busy 50
+          kill $(jobs -p) 2>/dev/null || true
+      - name: The parity suite
+        if: matrix.engine == 'webkit'
+        env: { FLOW_REVIEW_PARITY: '1' }
+        run: cp /tmp/fix.js lib/page.js; node --test --test-reporter=tap test/engine-parity.test.mjs | grep -E '^(not )?ok|error:'
