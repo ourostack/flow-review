@@ -1,0 +1,26 @@
+name: probe-cls-28-trace
+on:
+  push:
+    branches: ['probe/cls-28-trace**']
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy: { fail-fast: false, matrix: { code: [main, fix], n: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps webkit
+      - env: { TRACE28: '1' }
+        run: |
+          if [ ${{ matrix.code }} = main ]; then sed -i '/requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 1000)/d' lib/checks.mjs; fi
+          grep -c 'setTimeout(done, 1000)' lib/checks.mjs || true
+          end=$((SECONDS + 1500)); while [ $SECONDS -lt $end ]; do
+            node bin/flow-review.mjs run 'p28/flows/a.flow.json' --engine webkit --only cls --fail-on none > o.txt 2>&1 || tail -3 o.txt
+            grep -o 'TRACE.*' o.txt | sed 's/^/${{ matrix.code }} /' || echo "NONE ${{ matrix.code }}"
+          done

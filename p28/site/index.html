@@ -1,0 +1,3 @@
+<!doctype html><html lang="en"><title>Jumps</title><meta name="viewport" content="width=device-width"><main><h1>Top</h1><p id="p">Below</p></main>
+<script>window.log28 = []; const f = requestAnimationFrame, log = (w) => log28.push(w + ' ' + Math.round(performance.now())); addEventListener('resize', (e) => log('resize ' + e.isTrusted + ' ' + innerWidth)); addEventListener('load', () => log('load')); log('open');
+f(() => { log('f1'); f(() => { log('f2'); dispatchEvent(new Event('resize')); f(() => { const d = document.createElement('div'); d.style.height = '300px'; document.querySelector('main').prepend(d); p.textContent = 'Ready'; log('shift'); }); }); });</script></html>
