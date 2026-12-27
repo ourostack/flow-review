@@ -1,5 +1,5 @@
 // A sandboxed srcdoc frame (a message body) refuses WebKit's flow-review script; that is not the page's error.
-// FLOW_REVIEW_ENGINE=webkit runs it there, as CI's webkit jobs do.
+// FLOW_REVIEW_ENGINE=webkit runs it there, as CI's test (webkit) job does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

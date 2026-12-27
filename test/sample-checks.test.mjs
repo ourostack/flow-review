@@ -80,7 +80,7 @@ async function sampled(page, ms = 0) {
   assert.ok(seen.samples >= seen.frames / 3, `${seen.samples} samples in ${seen.frames} frames`);
 }
 
-test('startSampler records frames in a page and stop() returns them', async () => {
+test('startSampler records frames in a page and stop() returns them', { timeout: 60_000 }, async () => {
   const { chromium } = await import('playwright');
   const browser = await launchBrowser(chromium).catch(() => null);
   if (!browser) return;
@@ -94,7 +94,7 @@ test('startSampler records frames in a page and stop() returns them', async () =
   } finally { await browser.close(); }
 });
 
-test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a second start keeps one loop', async () => {
+test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a second start keeps one loop', { timeout: 60_000 }, async () => {
   const { chromium } = await import('playwright');
   const browser = await launchBrowser(chromium).catch(() => null);
   if (!browser) return;
@@ -120,7 +120,7 @@ test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a
   } finally { await browser.close(); }
 });
 
-test('startSampler({ boot }) samples the page a navigation loads', async () => {
+test('startSampler({ boot }) samples the page a navigation loads', { timeout: 60_000 }, async () => {
   const { chromium } = await import('playwright');
   const browser = await launchBrowser(chromium).catch(() => null);
   if (!browser) return;
