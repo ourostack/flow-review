@@ -876,7 +876,10 @@
                     "type",
                     "hover",
                     "focus",
-                    "hold"
+                    "hold",
+                    "contextmenu",
+                    "longpress",
+                    "drag"
                   ]
                 },
                 "key": {
@@ -886,51 +889,205 @@
                   "type": "string"
                 },
                 "ms": {
-                  "description": "hold: how long the key stays down before the steps in during run (default 0).",
+                  "description": "hold: how long the key stays down before the steps in during run (default 0). longpress: how long the pointer stays down (default 500).",
                   "type": "integer",
                   "minimum": 0
                 },
                 "during": {
-                  "description": "hold: the steps to take while the key is down (a capture among them runs its checks then). The key goes up after them, whatever they did; the hold's own expect is checked once it is up.",
+                  "description": "hold or drag: the steps to take while the key or pointer is down (a capture among them runs its checks then). It goes up after them, whatever they did; the step's own expect is checked once it is up.",
                   "type": "array",
                   "items": {
                     "$ref": "#/definitions/uiStep"
                   }
-                }
-              },
-              "if": {
-                "properties": {
-                  "verb": {
-                    "const": "hold"
-                  }
-                }
-              },
-              "then": {
-                "required": [
-                  "key"
-                ],
-                "properties": {
-                  "key": {
-                    "minLength": 1
-                  }
-                }
-              },
-              "else": {
-                "not": {
+                },
+                "to": {
+                  "description": "drag: where the pointer goes while it is down, another target (at its top, center or bottom; default center) or an offset in px from the target's center.",
                   "anyOf": [
                     {
-                      "required": [
-                        "ms"
+                      "allOf": [
+                        {
+                          "$ref": "#/definitions/target"
+                        },
+                        {
+                          "type": "object",
+                          "anyOf": [
+                            {
+                              "required": [
+                                "role"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "text"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "selector"
+                              ]
+                            }
+                          ],
+                          "properties": {
+                            "at": {
+                              "enum": [
+                                "top",
+                                "center",
+                                "bottom"
+                              ]
+                            }
+                          },
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "dx"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "dy"
+                                ]
+                              }
+                            ]
+                          }
+                        }
                       ]
                     },
                     {
-                      "required": [
-                        "during"
-                      ]
+                      "type": "object",
+                      "additionalProperties": false,
+                      "minProperties": 1,
+                      "properties": {
+                        "dx": {
+                          "type": "number"
+                        },
+                        "dy": {
+                          "type": "number"
+                        }
+                      }
                     }
                   ]
+                },
+                "steps": {
+                  "description": "drag: how many pointer moves it takes to get there (default 8).",
+                  "type": "integer",
+                  "minimum": 1
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "verb": {
+                        "const": "hold"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "key"
+                    ],
+                    "properties": {
+                      "key": {
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "verb": {
+                        "const": "drag"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "to"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "not": {
+                      "properties": {
+                        "verb": {
+                          "enum": [
+                            "hold",
+                            "longpress"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "ms"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "not": {
+                      "properties": {
+                        "verb": {
+                          "enum": [
+                            "hold",
+                            "drag"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "during"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "not": {
+                      "properties": {
+                        "verb": {
+                          "enum": [
+                            "drag"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "to"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "steps"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
             }
           ]
         },
