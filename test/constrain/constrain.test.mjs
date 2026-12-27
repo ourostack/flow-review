@@ -196,9 +196,9 @@ test('pages: a page whose readings scatter is measured in more pairs, up to fift
     return (await applyCdpConstraints(send, settings, { calibrate: true, network: false })).cpu;
   };
   assert.equal((await measured([4, 4.02, 3.98])).factors.length, 5);
-  const busy = await measured([2, 6, 4, 2.2, 5.8, 4, 4]);
-  assert.equal(busy.factors.length, 15);
-  assert.equal(busy.achieved, 4);
+  const scattered = await measured([2, 6, 4, 2.2, 5.8, 4, 4]);
+  assert.equal(scattered.factors.length, 15);
+  assert.equal(scattered.achieved, 4);
 });
 
 test('pages: DevTools throttles CPU about 4× and slows the network', async (t) => {
