@@ -8,7 +8,7 @@ jobs:
   webkit:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { version: ['main', 'fix/1099-navigation-during-read'], n: [1, 2, 3, 4, 5, 6] } }
+    strategy: { fail-fast: false, matrix: { version: ['v0.6.14', 'v0.6.16'], n: [1, 2, 3, 4, 5, 6] } }
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
@@ -18,7 +18,7 @@ jobs:
           npm init -y > /dev/null
           npm install --save-dev "github:ourostack/flow-review#${{ matrix.version }}" > /dev/null
           npx playwright install --with-deps webkit > /dev/null 2>&1
-          V=${{ matrix.version == 'main' && 'main' || 'fix' }}
+          V=${{ matrix.version == 'v0.6.14' && 'main' || 'fix' }}
           mkdir -p flows site
           echo '<!doctype html><html lang="en"><title>One</title><main><h1>One</h1><a href="two.html">Open two</a></main></html>' > site/index.html
           echo '<!doctype html><html lang="en"><title>Two</title><style>@keyframes t{to{transform:rotate(1turn)}}i{display:inline-block;animation:t 1s linear infinite}</style><main><h1>Two</h1><i aria-hidden="true">.</i><p id="p" role="status"></p></main><script>setTimeout(()=>{p.textContent="Ready"},2500)</script></html>' > site/two.html
