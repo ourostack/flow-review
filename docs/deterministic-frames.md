@@ -17,7 +17,7 @@ Chrome's headless shell runs with `--enable-begin-frame-control`, so nothing ren
    previous style state, and a fade comes out as one repeated frame;
 3. calls `HeadlessExperimental.beginFrame` with a screenshot request, so the pixels are this frame's.
 
-`frameTimeTicks` must keep up with the page's own clock, or an animation stands at `currentTime` 0, "running", until the frames catch up. That happens while the page has a `requestAnimationFrame` pending, because its document timeline then takes only the frames' time. The clock gets ahead when a navigation to another site starts a new process, whose clock begins at the real time, and when you grant virtual time without drawing a frame. `frame()` follows both, as long as you set the policy through `page.cdp`. If `document.timeline.currentTime` doesn't move between frames, this is the cause.
+`frameTimeTicks` must keep up with the page's own clock, or an animation stands at `currentTime` 0, "running", until the frames catch up. The clock starts again, at the real time, when a navigation gets a new process: to another site, or to a page that sends `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`. The frames so far have taken more real time than they count, so they're behind it. Animations then stall while the page has a `requestAnimationFrame` pending, because its document timeline takes only the frames' time. `Emulation.setVirtualTimePolicy` answers with the clock's start (`virtualTimeTicksBase`), and `frame()` moves up to it. If `document.timeline.currentTime` doesn't move between frames, this is the cause.
 
 A page that holds a stream open (server-sent events, like Tandem's window) never finishes the default
 "wait for pending fetches" step, so `frame()` stalls. Launch with `policy: "advance"` and sleep a few real milliseconds
@@ -53,7 +53,7 @@ directory under `$HOME`.
 
 ## Check it works
 
-`test/beginframe.test.mjs` runs in CI on Linux, with Playwright's headless shell, and is skipped wherever `FLOW_REVIEW_HEADLESS_SHELL` isn't set. It plays a 160 ms opacity fade and expects about ten distinct frames, and checks that an animation started by a click moves on the next frame after each way the page's clock gets ahead. If every frame hashes the same, the style flush in step 2 is missing.
+`test/beginframe.test.mjs` runs in CI on Linux, with Playwright's headless shell, and is skipped wherever `FLOW_REVIEW_HEADLESS_SHELL` isn't set. It plays a 160 ms opacity fade and expects about ten distinct frames, and checks that an animation started by a click moves on the next frame whichever process the page gets. If every frame hashes the same, the style flush in step 2 is missing.
 
 ## Checks on the painted frames
 

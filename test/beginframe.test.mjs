@@ -23,33 +23,34 @@ test("a 160 ms fade is about ten distinct frames", { skip }, async () => {
   }
 });
 
-test("an animation a click starts moves on the next frame, however the page's clock got ahead of the frames", { skip }, async () => {
+test("an animation a click starts moves on the next frame, whichever process the page gets", { skip }, async () => {
   // With a frame requested at all times, as a page that animates in script has, the animation takes its time from the frames alone.
   const html = `<button onclick="moving = this.animate([{ opacity: 0 }, { opacity: 1 }], 400)">Go</button><script>let moving; const loop = () => requestAnimationFrame(loop); loop()</script>`;
-  const server = http.createServer((_, res) => res.setHeader("content-type", "text/html").end(html)).listen(0);
+  const server = http.createServer((req, res) => {
+    if (req.url === "/isolated") res.setHeader("cross-origin-opener-policy", "same-origin").setHeader("cross-origin-embedder-policy", "require-corp");
+    res.setHeader("content-type", "text/html").end(html);
+  }).listen(0);
   await new Promise((resolve) => server.once("listening", resolve));
-  let page;
-  const moves = async (when) => {
-    await page.eval(`document.querySelector("button").click()`);
-    const at = [];
-    await page.record(5, async () => at.push(Math.round(await page.eval("moving.currentTime"))));
-    assert.deepEqual(at, [0, 17, 33, 50, 67], when);
-  };
+  const { port } = server.address();
+  // An isolated page gets a new process, and so does another site: to Chrome, 127.0.0.1 and localhost are two.
+  const visits = [[`http://127.0.0.1:${port}/isolated`], [`http://127.0.0.1:${port}/`, `http://localhost:${port}/`, `http://127.0.0.1:${port}/`]];
   try {
-    page = await launch({ bin, width: 400, height: 200, policy: "advance" });
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await moves("on the first page");
-    await page.cdp("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 1000 });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await moves("after a second without a frame");
-    // Another site to Chrome, so another process, whose clock starts at the real time.
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    await page.goto(`http://localhost:${server.address().port}/`);
-    await moves("on another site");
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await moves("back on the first site");
+    for (const urls of visits) {
+      const page = await launch({ bin, width: 400, height: 200, policy: "advance" });
+      try {
+        for (const url of urls) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          await page.goto(url);
+          await page.eval(`document.querySelector("button").click()`);
+          const at = [];
+          await page.record(5, async () => at.push(Math.round(await page.eval("moving.currentTime"))));
+          assert.deepEqual(at, [0, 17, 33, 50, 67], url);
+        }
+      } finally {
+        await page.close();
+      }
+    }
   } finally {
-    await page?.close();
     server.close();
   }
 });
