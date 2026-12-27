@@ -4,7 +4,7 @@
     {
       "id": "ourostack-ouro-ui-ax",
       "repository": "ourostack/ouro-ui",
-      "commit": "f16255d7321e1e133da4fbac9378f22a1bf28a2a",
+      "commit": "4c5fac14b887ae541ac175118926c5a5fb1634de",
       "license": "MIT",
       "files": [
         {
@@ -162,13 +162,13 @@
     {
       "id": "ourostack-ouro-ui-core-actions",
       "repository": "ourostack/ouro-ui-core",
-      "commit": "a32fcc0e945fd102c4ec2dbf9d36d9ae4cc0c559",
+      "commit": "89f3710fb91ea07f811cd8721ea990790f73c64c",
       "license": "MIT",
       "files": [
         {
           "sourcePath": "dist/actions/ouro-actions.mts",
           "generatedPath": "tools/ouro-actions/ouro-actions.mts",
-          "sha256": "a3119ba502ba5f1ba2a355ec97273172702c40783bf36b4050ace44dd27989e9"
+          "sha256": "98d8d42121ab9418851bf623899ab649c29cd5235b6ef4c8a7ed5a278f24b859"
         },
         {
           "sourcePath": "dist/ax/actions.claims.json",
@@ -178,7 +178,7 @@
         {
           "sourcePath": "dist-manifest.json",
           "generatedPath": "tools/ouro-actions/dist-manifest.json",
-          "sha256": "e0eebd5c70b79032f654f2a1d7e1584a9c9ab19e2a950c6be7fdb4edf046f993"
+          "sha256": "9d9d8c11bea86759a9c2c8ce343d0eee6d898f2c9b364910efedd86a3d96f028"
         }
       ]
     }
