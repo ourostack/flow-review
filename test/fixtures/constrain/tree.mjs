@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 
 const [iterations, url] = process.argv.slice(2);
-const grandchild = spawnSync(process.execPath, ['--input-type=module', '-e', `import { timeSpin, warmUp } from ${JSON.stringify(new URL('../../../lib/constrain-calibrate.mjs', import.meta.url).href)}; warmUp(); console.log(timeSpin(${Number(iterations)}, 3));`], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } });
+// The grandchild settles the loop first (baseline): until V8 has its fastest code for it, it runs about 3.5 times slower,
+// and a run timed before that against one timed after read 1.15× or 8× for a constraint of 4×.
+const grandchild = spawnSync(process.execPath, ['--input-type=module', '-e', `import { timeSpin, baseline } from ${JSON.stringify(new URL('../../../lib/constrain-calibrate.mjs', import.meta.url).href)}; baseline(20); console.log(timeSpin(${Number(iterations)}, 3));`], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } });
 const out = { grandchildMs: Number(grandchild.stdout.trim()), env: process.env.FLOW_REVIEW_CONSTRAINED ? JSON.parse(process.env.FLOW_REVIEW_CONSTRAINED) : null, proxy: process.env.HTTP_PROXY ?? null };
 let t = performance.now();
 for (let i = 0; i < 5; i++) fs.statSync(process.execPath);

@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { pairedFactor, nextCorrection, converge, within, medianError, enoughPairs } from '../lib/constrain-calibrate.mjs';
+import { pairedFactor, roundsFactor, nextCorrection, converge, within, medianError, enoughPairs } from '../lib/constrain-calibrate.mjs';
 
 test('a paired factor is the median of each pair, so a slow moment slows both halves and cancels', () => {
   // The runner ran at half speed for the second pair: a single baseline (100 ms) would read 8× there.
@@ -21,6 +21,24 @@ test('a paired factor is the median of each pair, so a slow moment slows both ha
 test('a pair without a timing is left out, and none left gives no factor', () => {
   assert.deepEqual(pairedFactor([100, 0, NaN], [400, 300, 500]).factors, [4]);
   assert.equal(pairedFactor([0], [400]).achieved, null);
+});
+
+test("short tasks count against their own round, so a computer that changes speed between rounds doesn't move the factor (#217)", () => {
+  // As a macOS runner ran them: it got a third faster after two rounds. One median of each side read 14.7 ms -> 42.6 ms,
+  // 2.9×, and the run was refused; the constraint was right, and measured 3.85× on long work.
+  const m = roundsFactor([
+    { base: [14.9, 14.8, 14.8], constrained: [36.1, 55.7, 55.5, 48.0] },
+    { base: [14.6, 13.8, 14.7], constrained: [51.2, 44.8, 57.3, 54.1] },
+    { base: [14.7, 18.1, 10.9], constrained: [41.4, 42.6, 33.9, 35.9] },
+    { base: [10.9, 10.9, 10.9], constrained: [36.2, 36.9, 33.1, 41.7] },
+  ]);
+  assert.ok(m.constrainedMs / m.baselineMs < 3, 'one median of each side is outside ±25%');
+  assert.ok(within(m.achieved, 4, 0.25), `${m.achieved}×`);
+  // The same tasks on a computer whose speed never changes, and with the change in the other direction.
+  const at = (speeds, factor) => roundsFactor(speeds.map((k) => ({ base: [10 * k, 10 * k, 10 * k], constrained: [36, 40, 40, 44].map((ms) => (ms * k * factor) / 4) })));
+  for (const speeds of [[1, 1, 1, 1], [1.4, 1.4, 1, 1], [1, 1, 1.4, 1.4], [1, 1.4, 1, 1.4]]) assert.equal(at(speeds, 4).achieved, 4, speeds.join());
+  // A constraint that lets short tasks through still reads as it is.
+  assert.equal(at([1.4, 1.4, 1, 1], 1.2).achieved, 1.2);
 });
 
 test('a correction is the plain ratio first, bounded to 2× either way', () => {

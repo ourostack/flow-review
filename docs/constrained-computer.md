@@ -112,7 +112,9 @@ the constraint lifted and sixteen under it, in four rounds of three and four so 
 sides, each sent to the gate as a message after an idle gap of 20 to 32 ms and
 timed by the constraining process from sending it to the gate's answer. A tree that is stopped when its task arrives
 answers late, as a slow computer does, and the timing doesn't depend on the gate's own timers, which wake on a 15.6 ms
-tick in a windowless Windows process. The factor is the ratio of the two medians. When long work is more than ±10%
+tick in a windowless Windows process. Each constrained task counts
+against the median of its own round's unconstrained ones, and the factor is the median of those, so a runner that
+changes speed between rounds changes both sides. When long work is more than ±10%
 (`--tolerance`) from the profile's, or short tasks more than ±25% (`--burst-tolerance`), the command doesn't run and
 the exit code is 4, and the error says what each measured and after how many corrections: an app's interactions are
 short tasks, and a constraint that slowed only
