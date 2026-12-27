@@ -1418,7 +1418,8 @@ test('a screencast picture can show a page the browser told of after it, but onl
   const b = { name: 'b', openedAt: 800, receivedAt: 930 };
   assert.equal(newest(b, 850, 900), 'b', 'open when the picture was taken, though told of later');
   assert.equal(newest(b, 760, 900), 'a', 'the page before stays on screen while the next one is still loading');
-  assert.equal(newest(b, 760, 940), 'b', 'once told of, it is one the picture may show');
+  assert.equal(newest(b, 760, 940), 'a', 'however late the picture comes in');
+  assert.equal(newest({ name: 'unread', receivedAt: 930 }, 850, 940), 'unread', 'a page that never said when it opened counts from when the browser told of it');
   assert.equal(newest({ name: 'restored', receivedAt: 905 }, 620, 900), 'a', 'a page brought back counts from when the browser told of it');
 });
 
