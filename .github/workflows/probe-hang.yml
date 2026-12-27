@@ -16,14 +16,11 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
       - run: |
-          for i in 1 2 3 4; do
-            (timeout 240 node --test test/contrast-settle.test.mjs test/sampling-wiring.test.mjs > /dev/null 2>&1 || true) &
-            code=0; DEBUG=pw:api,pw:protocol DEBUG_COLORS=0 timeout -s KILL 240 node --test-reporter=tap test/filmstrip.test.mjs > out.txt 2> err.txt || code=$?
-            echo "HANG run $i exit $code $(grep -E '^# (pass|fail)' out.txt | tr '\n' ' ') last: $(grep -E '^(not )?ok' out.txt | tail -1)"
-            grep -E -A25 '^not ok' out.txt | cut -c1-600 | sed 's/^/HANG F /' || true
+          for i in $(seq 12); do
+            code=0; DEBUG=pw:api,pw:protocol DEBUG_COLORS=0 timeout -s KILL 25 node --test-reporter=tap --test-name-pattern='closes while its frame is taken again' test/filmstrip.test.mjs > out.txt 2> err.txt || code=$?
+            echo "HANG run $i exit $code"
             if [ $code -ne 0 ]; then
-              grep -E '^# Subtest|^(not )?ok' out.txt | tail -5 | sed 's/^/HANG L /'
-              grep -vE 'screencastFrame|Network\.' err.txt | cut -c1-420 | tail -90 | sed 's/^/HANG P /'
+              grep -vE 'Network\.|lifecycleEvent|Emulation|font' err.txt | cut -c1-260 | tail -110 | sed 's/^/HANG P /'
               break
             fi
           done
