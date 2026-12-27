@@ -12,7 +12,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, blankPicture, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -1421,6 +1421,15 @@ test('a screencast picture can show a page the browser told of after it, but onl
   assert.equal(newest(b, 760, 940), 'a', 'however late the picture comes in');
   assert.equal(newest({ name: 'unread', receivedAt: 930 }, 850, 940), 'unread', 'a page that never said when it opened counts from when the browser told of it');
   assert.equal(newest({ name: 'restored', receivedAt: 905 }, 620, 900), 'a', 'a page brought back counts from when the browser told of it');
+});
+
+test("a page's clock is compared with its browser's, which can be on another machine", () => {
+  const here = clockAhead(1000, 1000, 1002);
+  const elsewhere = clockAhead(1300, 1000, 1002);
+  assert.equal(sameClock(clockAhead(5000, 4990, 5400), here), true, 'a slow answer is no sign of another clock');
+  assert.equal(sameClock(clockAhead(5300, 5000, 5005), elsewhere), true, 'the browser is 300 ms ahead, and so is the page');
+  assert.equal(sameClock(clockAhead(5300, 5000, 5005), here), false);
+  assert.equal(sameClock(clockAhead(0, 5000, 5005), here), false, 'a page that set its own clock');
 });
 
 test('a page that opens while the screencast starts is the one its pictures show', { timeout: 60_000 }, async () => {
