@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, observe, captureTransition, longestSampleGap, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -136,6 +137,220 @@ test('a read that a held page kept waiting does not make the hold count as captu
   const slots = [{ fromMs: 200, toMs: 300, windows: [0] }, { fromMs: 300, toMs: 400, windows: [0] }];
   assert.deepEqual(settleMissedIntervals(slots, timeUnpairedSamples(samples, surestAnchors(anchors), null)), { missed: 2, sampleOnly: 0 });
   assert.deepEqual(surestAnchors(anchors).map((a) => [a.window, a.atMs]), [[0, 50], [1, 60]], 'each window keeps its own, however unsure');
+});
+
+const pageNamed = (name, color) => `data:text/html,${encodeURIComponent(`<title>${name}</title><body style="background:${color}"><main><h1>${name}</h1></main>`)}`;
+
+/**
+ * Makes the page navigate to each of `urls` in turn, once during each capture, and keeps every picture taken with the
+ * address it was taken of. `when` says how the navigation falls:
+ * - 'during the read': after the picture, while the geometry is being read. A read that waits in the page stands in for
+ *   a slow one, so the navigation really ends it.
+ * - 'before the picture': once the geometry is in.
+ * - 'before the read': after the picture, and the geometry is read once the next page is up.
+ */
+function navigateDuringCaptures(page, urls, when) {
+  const pictures = [];
+  const evaluate = page.evaluate.bind(page);
+  const screenshot = page.screenshot.bind(page);
+  let next;
+  let read;
+  let asked;
+  let reading = new Promise((resolve) => { asked = resolve; });
+  // The last navigation: a capture that isn't meant to meet one waits until its page has loaded.
+  let opening = Promise.resolve();
+  let open;
+  let opened = new Promise((resolve) => { open = resolve; });
+  page.evaluate = (fn, arg) => {
+    if (arg !== 'sample') return evaluate(fn, arg);
+    if (!next) return opening.then(() => evaluate(fn, arg));
+    if (when === 'before the read') read = opened.then(() => evaluate(fn, arg));
+    else read = when === 'during the read' ? evaluate(() => new Promise(() => {})) : evaluate(fn, arg);
+    asked();
+    return read;
+  };
+  page.screenshot = async (options) => {
+    const url = next = urls.shift();
+    const take = async () => { const bytes = await screenshot(options); pictures.push({ url: page.url(), bytes }); return bytes; };
+    await opening;
+    if (!url) return take();
+    // The read is asked for just after the picture.
+    await reading;
+    reading = new Promise((resolve) => { asked = resolve; });
+    if (when === 'before the picture') {
+      await read;
+      await page.goto(url);
+      return take();
+    }
+    const bytes = await take();
+    const done = open;
+    opened = new Promise((resolve) => { open = resolve; });
+    opening = page.goto(url).then(done);
+    // A page that closes first is told of by the capture that waits for it.
+    opening.catch(() => {});
+    return bytes;
+  };
+  return pictures;
+}
+
+for (const when of ['during the read', 'before the picture', 'before the read']) {
+  test(`a frame shows one page when another opens ${when} of it`, { timeout: 60_000 }, async () => {
+    const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+    const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-navigates-'));
+    try {
+      const [first, second, third, fourth] = [['First', 'red'], ['Second', 'blue'], ['Third', 'green'], ['Fourth', 'black']].map((page) => pageNamed(...page));
+      const open = async () => { const page = await browser.newPage(); await page.context().addInitScript(PAGE_SCRIPT); await page.goto(first); return page; };
+      const sample = async (page) => {
+        const frames = [];
+        const errors = [];
+        for (const scheduledMs of [0, 200]) await takeSample({ page, outDir, baseAt: performance.now(), scheduledMs, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
+        return { frames, errors };
+      };
+      const page = await open();
+      // The frame's picture, and the page its geometry names.
+      const shown = (pictures, frame) => ({
+        url: frame.url,
+        picture: pictures.find(({ bytes }) => bytes.equals(fs.readFileSync(path.join(outDir, frame.image))))?.url,
+        geometry: frame.geometry?.elements.some((e) => e.label === 'Second'),
+      });
+      const pictures = navigateDuringCaptures(page, [second], when);
+      const { frames, errors } = await sample(page);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(frames.map((frame) => frame.index), [0, 1]);
+      assert.deepEqual(frames.map((frame) => shown(pictures, frame)), [0, 1].map(() => ({ url: second, picture: second, geometry: true })));
+      assert.equal(pictures.length, 3, 'only the frame the navigation cut into is taken again');
+
+      // One that opens another page every time it is captured is said to, and keeps no geometry that could be another page's.
+      const restless = await open();
+      navigateDuringCaptures(restless, [second, third, fourth], when);
+      const never = await sample(restless);
+      assert.equal(never.errors.length, 1, JSON.stringify(never.errors));
+      assert.match(never.errors[0], when === 'during the read' ? /^frame 0 .*geometry: .*navigation/ : /^frame 0 .*geometry: another page opened .*3 times in a row/);
+      assert.deepEqual(never.frames.map((frame) => !!frame.geometry), [false, true]);
+    } finally {
+      await browser.close();
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const [closes, when] of [['while its frame is taken', 'before the picture'], ['while its frame is taken again', 'during the read']]) {
+  test(`a page that opens another and closes ${closes} keeps its picture, without another page's geometry`, { timeout: 60_000 }, async () => {
+    const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+    const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-closes-'));
+    try {
+      const page = await browser.newPage();
+      const [first, second] = [pageNamed('First', 'red'), pageNamed('Second', 'blue')];
+      await page.goto(first);
+      const pictures = navigateDuringCaptures(page, [second], when);
+      const screenshot = page.screenshot;
+      page.screenshot = async (options) => {
+        if (pictures.length) await page.close();
+        const bytes = await screenshot(options);
+        if (when === 'before the picture') await page.close();
+        return bytes;
+      };
+      const frames = [];
+      const errors = [];
+      await takeSample({ page, outDir, baseAt: performance.now(), scheduledMs: 0, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
+      assert.equal(errors.length, 1, JSON.stringify(errors));
+      assert.match(errors[0], when === 'during the read' ? /geometry: .*navigation/ : /navigated and closed before its frame could be checked/);
+      assert.equal(frames.length, 1);
+      assert.equal(frames[0].geometry, null);
+      assert.equal(pictures.length, 1);
+      assert.ok(pictures[0].bytes.equals(fs.readFileSync(path.join(outDir, frames[0].image))));
+      assert.equal(frames[0].url, when === 'during the read' ? first : second, 'the address is the picture\'s');
+    } finally {
+      await browser.close();
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('a read that is never answered ends when its page closes or crashes', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    page.evaluate = () => new Promise(() => {});
+    const read = assert.rejects(observe(page), /the page closed before it could be read/);
+    await page.close();
+    await read;
+    const crashes = await browser.newPage();
+    crashes.evaluate = () => new Promise(() => {});
+    const cut = assert.rejects(observe(crashes), /the page crashed before it could be read/);
+    crashes.emit('crash', crashes);
+    await cut;
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a move within the page during a capture does not take the frame again', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-moves-'));
+  try {
+    const page = await browser.newPage();
+    const first = pageNamed('First', 'red');
+    await page.goto(first);
+    const frames = [];
+    const errors = [];
+    // The first frame too, which has none before it to be compared with.
+    const pictures = navigateDuringCaptures(page, [`${first}#moved`, `${first}#again`], 'before the picture');
+    for (const scheduledMs of [0, 200]) await takeSample({ page, outDir, baseAt: performance.now(), scheduledMs, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
+    assert.deepEqual(errors, []);
+    assert.equal(pictures.length, 2);
+    assert.deepEqual(frames.map((frame) => frame.url), [`${first}#moved`, `${first}#again`]);
+    assert.equal(frames[1].geometry.documentId, frames[0].geometry.documentId);
+  } finally {
+    await browser.close();
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('a navigation during a read adds no error of its own to the strip', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    // The third read is the settle point's, which has no picture; the others are the first frame's and one mid-step.
+    for (const cut of [1, 2, 3]) {
+      const page = await browser.newPage();
+      await page.context().addInitScript(PAGE_SCRIPT);
+      await page.goto(pageNamed('First', 'red'));
+      page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+      const evaluate = page.evaluate.bind(page);
+      let armed = cut === 1;
+      let opened;
+      const wasCut = new Promise((resolve) => { opened = resolve; });
+      page.evaluate = (fn, arg) => {
+        if (arg !== 'sample' || !armed) return evaluate(fn, arg);
+        armed = false;
+        const read = evaluate(() => new Promise(() => {}));
+        void page.goto(pageNamed('Second', 'blue')).then(opened);
+        return read;
+      };
+      const { record } = await captureTransition({
+        page, browser, outDir: incompleteScratch, step: `cut-${cut}`, intervalMs: 300, observationMs: 300, maxWindowMs: 40_000,
+        action: async () => {
+          if (cut === 1) return;
+          armed = true;
+          if (cut === 2) await wasCut;
+        },
+      });
+      await wasCut;
+      // A slow machine can still skip a slot; what a cut read must not leave is its own error.
+      assert.deepEqual(record.errors.filter((error) => !/interval/.test(error)), [], `read ${cut}`);
+      assert.ok(record.frames.every((frame) => frame.geometry), `read ${cut}: every frame has geometry`);
+      assert.ok(record.settleGeometry.length === 1 && record.endpoints.length === 1, `read ${cut}`);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(incompleteScratch, { recursive: true, force: true });
+  }
 });
 
 test('the longest stretch without a geometry sample is measured per window', () => {
