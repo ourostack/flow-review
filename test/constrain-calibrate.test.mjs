@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { pairedFactor, roundsFactor, nextCorrection, converge, within, medianError, enoughPairs } from '../lib/constrain-calibrate.mjs';
+import { pairedFactor, roundsFactor, nextCorrection, converge, within, medianError, enoughPairs, enoughRounds } from '../lib/constrain-calibrate.mjs';
 
 test('a paired factor is the median of each pair, so a slow moment slows both halves and cancels', () => {
   // The runner ran at half speed for the second pair: a single baseline (100 ms) would read 8× there.
@@ -24,7 +24,7 @@ test('a pair without a timing is left out, and none left gives no factor', () =>
 });
 
 test("short tasks count against their own round, so a computer that changes speed between rounds doesn't move the factor (#217)", () => {
-  // As a macOS runner ran them: it got a third faster after two rounds. One median of each side read 14.7 ms -> 42.6 ms,
+  // As a macOS runner ran them: it got a third faster during the third round. One median of each side read 14.7 ms -> 42.6 ms,
   // 2.9×, and the run was refused; the constraint was right, and measured 3.85× on long work.
   const m = roundsFactor([
     { base: [14.9, 14.8, 14.8], constrained: [36.1, 55.7, 55.5, 48.0] },
@@ -39,6 +39,18 @@ test("short tasks count against their own round, so a computer that changes spee
   for (const speeds of [[1, 1, 1, 1], [1.4, 1.4, 1, 1], [1, 1, 1.4, 1.4], [1, 1.4, 1, 1.4]]) assert.equal(at(speeds, 4).achieved, 4, speeds.join());
   // A constraint that lets short tasks through still reads as it is.
   assert.equal(at([1.4, 1.4, 1, 1], 1.2).achieved, 1.2);
+});
+
+test('short tasks take four rounds, more while the rounds scatter, and at most twenty', () => {
+  assert.equal(enoughRounds([4, 4.02, 3.98]), false, 'never fewer than four');
+  assert.equal(enoughRounds([4, 4.02, 3.98, 4.1]), true, 'four that agree are enough');
+  const wild = Array.from({ length: 20 }, (_, i) => [2.6, 5.6, 4, 3.1][i % 4]);
+  for (const n of [4, 10, 19]) assert.equal(enoughRounds(wild.slice(0, n)), false, `${n} that scatter are not`);
+  assert.equal(enoughRounds(wild), true, 'twenty is the most');
+  // Tasks that agree within each round, in rounds that don't: one factor a round shows the scatter.
+  const { factors } = roundsFactor([8, 10, 12, 14].map((ms) => ({ base: [ms, ms, ms], constrained: [40, 40, 40, 40] })));
+  assert.deepEqual(factors, [5, 4, 3.33, 2.86]);
+  assert.equal(enoughRounds(factors), false);
 });
 
 test('a correction is the plain ratio first, bounded to 2× either way', () => {
