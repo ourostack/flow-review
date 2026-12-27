@@ -20,7 +20,7 @@ const color = (data) => decoder.evaluate(async (data) => {
   return r > 200 && b < 80 ? 'One' : b > 200 && r < 80 ? 'Two' : 'blank';
 }, data);
 for (const mode of ['natural', 'cross', 'held']) {
-  const totals = { runs: 0, frames: 0, wrong: 0, blank: 0, errors: {} };
+  const totals = { runs: 0, frames: 0, wrong: 0, blank: 0, errors: {}, firstNewAfterPaint: 1e9, lastOldBeforePaint: 1e9 };
   for (let run = 0; run < (mode === 'held' ? 5 : 40); run++) {
     const context = await browser.newContext({ viewport: { width: 390, height: 240 } });
     await context.addInitScript(PAGE_SCRIPT);
@@ -59,6 +59,8 @@ for (const mode of ['natural', 'cross', 'held']) {
     const bad = rows.filter((x) => x.shows !== 'blank' && x.geometry !== x.shows);
     totals.runs++; totals.frames += rows.length; totals.wrong += bad.length; totals.blank += rows.filter((x) => x.shows === 'blank').length;
     for (const e of record.errors) { const k = e.replace(/frame \d+/, 'frame N'); totals.errors[k] = (totals.errors[k] ?? 0) + 1; }
+    const fp = paint.fp[0]?.[1] ?? 0;
+    for (const x of rows) { if (x.shows === 'Two') totals.firstNewAfterPaint = Math.min(totals.firstNewAfterPaint, x.at - fp); if (x.shows === 'One') totals.lastOldBeforePaint = Math.min(totals.lastOldBeforePaint, fp - x.at); }
     const turn = rows.findIndex((x) => x.shows === 'Two');
     if (bad.length || run < 3) console.log('P1100', mode, run, JSON.stringify({ paint, near: rows.slice(Math.max(0, turn - 4), turn + 3), bad }));
     await context.close();
