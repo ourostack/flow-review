@@ -40,19 +40,17 @@ The `post-settle-jump` finding names the container that moved, the 44 px, the fr
 
 ![The frame flow-review kept for the layout-jump finding, boxed in red](docs/images/finding-layout-jump.png)
 
-Filmstrip capture is merged on `main` and not yet in a tagged release, so the demo runs from a checkout; the install below gets the same checks without `--filmstrip`.
-
 ## Run it
 
 Node 22.18 or newer. From the product repository:
 
 ```sh
-npm install --save-dev github:ourostack/flow-review#v0.6.3 && npx playwright install --only-shell chromium
+npm install --save-dev --allow-git=root github:ourostack/flow-review#semver:0.x && npx playwright install --only-shell chromium
 npx flow-review run                  # flows/**/*.flow.{ts,json}
 npx flow-review run 'flows/site/*.flow.ts' --only axe,contrast --fail-on none
 ```
 
-In CI, use the action instead ([In CI](#in-ci)): it installs everything itself.
+`semver:0.x` installs the newest 0.x release, and `package-lock.json` keeps that exact commit until you run `npm update @ourostack/flow-review`. npm 12 installs from GitHub only when told to: put `allow-git=root` in the repository's `.npmrc`, so `npm ci` works there too. In CI, use the action instead ([In CI](#in-ci)): it installs everything itself.
 
 | Command | Does |
 | --- | --- |
@@ -335,7 +333,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { shard: [1/4, 2/4, 3/4, 4/4] } }
     steps:
       - uses: actions/checkout@v4
-      - uses: ourostack/flow-review@v0.6.2
+      - uses: ourostack/flow-review@v0.6.8
         with: { flows: "flows/site/*.flow.ts", shard: "${{ matrix.shard }}", engine: "chromium,webkit", fail-on: none }
   merge:
     needs: review
@@ -344,7 +342,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: "flow-review-*-of-*", path: shards }
-      - uses: ourostack/flow-review@v0.6.2
+      - uses: ourostack/flow-review@v0.6.8
         with: { command: merge, reports: "shards/*", flows: "flows/site/*.flow.ts", engine: "chromium,webkit", fail-on: none }
 ```
 
