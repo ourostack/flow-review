@@ -5,39 +5,35 @@ on:
 permissions:
   contents: read
 jobs:
-  readme:
-    runs-on: ${{ matrix.os }}
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest], npm: ['10', '12'] } }
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { version: ['0.6.11', '0.x'], n: [1, 2] } }
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
-      - name: The README's install line, a flow of my own in TypeScript and one run with the filmstrip
+      - name: A step that opens another page, on WebKit, on an overloaded machine
         run: |
           set -euo pipefail
-          npm install -g npm@${{ matrix.npm }} > /dev/null
-          npm -v
           npm init -y > /dev/null
-          curl -sfL https://raw.githubusercontent.com/ourostack/flow-review/main/README.md -o readme.md; line=$(grep -m1 '^npm install --save-dev .*flow-review' readme.md)
-          echo "$line"; eval "$line"
-          npx flow-review --version
+          npm install --save-dev "github:ourostack/flow-review#semver:${{ matrix.version }}" > /dev/null
+          npx playwright install --with-deps webkit > /dev/null 2>&1
+          V=$(npx flow-review --version)
           mkdir -p flows site
-          echo '<!doctype html><html lang="en"><title>Hi</title><main><h1>Hello</h1><button onclick="this.nextElementSibling.textContent=`Sent`">Send</button><p role="status"></p></main></html>' > site/index.html
-          cat > flows/first.flow.ts <<'F'
+          echo '<!doctype html><html lang="en"><title>One</title><main><h1>One</h1><a href="two.html">Open two</a></main></html>' > site/index.html
+          echo '<!doctype html><html lang="en"><title>Two</title><style>@keyframes t{to{transform:rotate(1turn)}}i{display:inline-block;animation:t 1s linear infinite}</style><main><h1>Two</h1><i aria-hidden="true">.</i><p id="p" role="status"></p></main><script>setTimeout(()=>{p.textContent="Ready"},2500)</script></html>' > site/two.html
+          cat > flows/open.flow.ts <<'F'
           import { defineFlow } from '@ourostack/flow-review';
           export default defineFlow({
-            name: 'First', surface: 'web',
+            name: 'Open', surface: 'web',
             app: { start: 'python3 -m http.server 5400 --directory site', url: 'http://127.0.0.1:5400/' },
             matrix: { viewports: ['390x844'], themes: ['light'], reducedMotion: [false] },
-            steps: [{ goto: '/' }, { act: { role: 'button', name: 'Send', verb: 'click' }, expect: { text: 'Sent' } }],
+            steps: [{ goto: '/' }, { act: { role: 'link', name: 'Open two', verb: 'click' }, expect: { text: 'Ready' } }],
           });
           F
-          npx flow-review run --filmstrip --fail-on step
-          cat report/summary.md | head -40
-          node -e "const r=JSON.parse(require('fs').readFileSync('report/report.json')); console.log(JSON.stringify((r.filmstrips??[]).map(f=>[f.step,f.frames.length,f.complete])))"
-  action:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: ourostack/flow-review@v0.6.11
-        with: { flows: examples/lantern-bakery/order.flow.json, filmstrip: 'true', fail-on: none }
+          for i in $(seq 24); do (while :; do :; done) & done
+          for i in $(seq 12); do
+            npx flow-review run --engine webkit --filmstrip --fail-on step > out.txt 2>&1 || tail -3 out.txt
+            node -e "const r=JSON.parse(require('fs').readFileSync('report/report.json')); for (const f of r.filmstrips??[]) console.log('RESULT $V', f.step, 'complete='+f.complete, 'missed='+f.missedIntervals, 'sampledOnly='+f.sampleOnlyIntervals, 'every='+f.effectiveIntervalMs)"
+          done
+          kill $(jobs -p) || true
