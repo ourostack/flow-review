@@ -198,6 +198,17 @@ test('cls: a shift as the page opens counts, whether the page was set or gone to
   await set.context().close();
 });
 
+test('cls: a shift in the frame the check is asked in counts (#28)', async () => {
+  const page = await pageWith('<main><p>Top</p><p>Below</p></main>');
+  await page.waitForTimeout(300);
+  // Asked for in the same message as the shift, before the next frame can be drawn, as when the text a flow waits for
+  // is what pushes the page down.
+  const shift = page.evaluate(() => { const d = document.createElement('div'); d.style.height = '300px'; document.querySelector('main').prepend(d); });
+  const [, all] = await Promise.all([shift, checks.cls(page)]);
+  assert.equal(failing(all).length, 1, JSON.stringify(all));
+  await page.context().close();
+});
+
 test('cls: a resize event at the size the page already has excuses no shift', async () => {
   const page = await pageWith('<main><p>Top</p><p>Below</p></main>');
   await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
