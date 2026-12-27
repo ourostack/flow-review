@@ -178,8 +178,8 @@ test('cls', async () => {
   await bad.context().close();
 });
 
-// Content that moves on the page's third frame, so whatever the runner's speed it was drawn before it moved, and well
-// inside the page's first half second.
+// Content that moves on the page's third frame, so it was drawn before it moved whatever the runner's speed, and as soon
+// after the page opens as that allows.
 const shiftOnThirdFrame = '<main><p>Top</p><p>Below</p></main><script>let n = 0; const each = () => { if (++n < 3) { requestAnimationFrame(each); return; } window.shiftedAt = performance.now(); const d = document.createElement("div"); d.style.height = "300px"; d.textContent = "late"; document.querySelector("main").prepend(d); }; requestAnimationFrame(each);</script>';
 const clsOf = async (page) => {
   await page.waitForFunction(() => window.shiftedAt !== undefined);
