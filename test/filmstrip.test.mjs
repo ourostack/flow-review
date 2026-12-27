@@ -541,7 +541,7 @@ test('what a page shows between screenshots is judged though the step then leave
       await page.goto(url('127.0.0.1', 'Defect'));
       const { record, findings, transitionError } = await captureTransition({
         // No screenshot is due before the last page is up.
-        page, browser, outDir: incompleteScratch, step: `left-${step}`, intervalMs: 20_000, observationMs: 100, maxWindowMs: 60_000,
+        page, browser, outDir: incompleteScratch, step: `left-${step}`, intervalMs: 5000, observationMs: 100, maxWindowMs: 60_000,
         action: async () => {
           await page.evaluate(() => window.runTransition(true));
           await page.goto(url('localhost', 'Middle'));
