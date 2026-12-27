@@ -162,13 +162,13 @@
     {
       "id": "ourostack-ouro-ui-core-actions",
       "repository": "ourostack/ouro-ui-core",
-      "commit": "dafcf0d415c9fed6a0bf10dd61aee3ebc38ccd75",
+      "commit": "11ba19773589176a600e1cf9388b926196c182b8",
       "license": "MIT",
       "files": [
         {
           "sourcePath": "dist/actions/ouro-actions.mts",
           "generatedPath": "tools/ouro-actions/ouro-actions.mts",
-          "sha256": "06261bd1fa7771daeae0f410c366b38503c66831d6ea487be155339f3390f4f6"
+          "sha256": "3b159417365554b7237678d011d6f965d5fef7fa3093b08564d74bc830bdac5f"
         },
         {
           "sourcePath": "dist/ax/actions.claims.json",
@@ -178,7 +178,7 @@
         {
           "sourcePath": "dist-manifest.json",
           "generatedPath": "tools/ouro-actions/dist-manifest.json",
-          "sha256": "18effea47fd4934556f9c645358824cbfecba4cb7b06f5b77ec09d8ce84315b9"
+          "sha256": "296f4b21091e21b6044b2304db60718cee41a92053797fd795673a7de8c6e398"
         }
       ]
     }
