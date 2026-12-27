@@ -1,0 +1,30 @@
+name: probe-left
+on:
+  push:
+    branches: ['probe/left-**']
+permissions:
+  contents: read
+jobs:
+  left:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { engine: [chromium, webkit], load: [0, 12] } }
+    env: { FLOW_REVIEW_ENGINE: '${{ matrix.engine }}' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium webkit
+      - run: |
+          W="LEFT ${{ matrix.engine }} ${{ matrix.load }}"
+          for i in $(seq ${{ matrix.load }}); do (while :; do :; done) & done
+          one() { for i in $(seq $2); do timeout 90 node --test-reporter=tap --test-name-pattern='though the step then leaves it' test/filmstrip.test.mjs > o.txt 2>&1 && echo "$W TOTAL $1 ok" || { echo "$W TOTAL $1 not ok"; grep -m1 'error:' -A6 o.txt | cut -c1-500 | sed "s/^/$W D $1 /"; }; done; }
+          one fix 15
+          cp lib/filmstrip.mjs /tmp/f.mjs
+          sed -i "s/if (state.active) window.__flowReviewFilmstripLeft/if (false) window.__flowReviewFilmstripLeft/" lib/filmstrip.mjs
+          one without 3
+          cp /tmp/f.mjs lib/filmstrip.mjs
+          node --test test/filmstrip.test.mjs > t.txt 2>&1 || true
+          grep -E '^# (pass|fail)|^not ok' t.txt | sed "s/^/$W TOTAL TEST /"; grep -A30 '^not ok' t.txt | cut -c1-900 | sed "s/^/$W D test /" || true
+          kill $(jobs -p) 2>/dev/null || true
