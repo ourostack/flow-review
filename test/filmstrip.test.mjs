@@ -12,7 +12,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, blankPicture, observe, captureTransition, longestSampleGap, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, blankPicture, observe, captureTransition, likerNext, longestSampleGap, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, settleMissedIntervals, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -1446,6 +1446,11 @@ test('a picture of a page that has painted nothing is told from any other', () =
   assert.equal(blankPicture(png([18, 18, 18])), true, 'a dark scheme\'s');
   assert.equal(blankPicture(png([255, 0, 0])), false);
   assert.equal(blankPicture(png(white, 0, [255, 255, 254])), false);
+  // The picture taken as a page paints is of the page it looks like.
+  const [red, nearRed, blue] = [[255, 0, 0], [250, 0, 0], [0, 0, 255]].map((color) => png(color));
+  assert.equal(likerNext(nearRed, red, blue), false);
+  assert.equal(likerNext(nearRed, blue, red), true);
+  assert.equal(likerNext(red, red, red), false, 'with nothing to tell them apart, the page before stays');
 });
 
 test('a screencast picture keeps its own page\'s geometry when others open before it is read', { timeout: 60_000 }, async () => {
