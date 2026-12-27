@@ -17,7 +17,7 @@ jobs:
           npm install -g npm@${{ matrix.npm }} > /dev/null
           npm -v
           npm init -y > /dev/null
-          line=$(curl -sfL https://raw.githubusercontent.com/ourostack/flow-review/main/README.md | grep -m1 '^npm install --save-dev .*flow-review')
+          curl -sfL https://raw.githubusercontent.com/ourostack/flow-review/main/README.md -o readme.md; line=$(grep -m1 '^npm install --save-dev .*flow-review' readme.md)
           echo "$line"; eval "$line"
           npx flow-review --version
           mkdir -p flows site
