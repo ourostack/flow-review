@@ -60,8 +60,25 @@ test('findings follow the Finding shape and sampleChecks runs all four', () => {
   assert.ok(bad.check === 'skeletonDwell' && bad.threshold && bad.label && bad.fix && typeof bad.measured === 'number');
 });
 
-/** Waits until the page's sampler has several samples, the last at least `ms` in: a busy machine draws few frames in any fixed time. */
-const sampled = (page, ms = 0) => page.waitForFunction((ms) => window.__frSamples?.length > 4 && window.__frSamples.at(-1).t >= ms, ms);
+/**
+ * Waits until the page's sampler has several samples, the last at least `ms` in, because a busy machine draws few frames
+ * in any fixed time. The page counts its own frames meanwhile: the sampler takes one sample a frame, so far fewer samples
+ * than frames means it's skipping them, however slowly the machine draws.
+ */
+async function sampled(page, ms = 0) {
+  const seen = await page.evaluate((ms) => new Promise((resolve) => {
+    const from = window.__frSamples.length;
+    let frames = 0;
+    const count = () => {
+      frames += 1;
+      const samples = window.__frSamples.length - from;
+      if ((samples > 4 && window.__frSamples.at(-1).t >= ms) || frames > 600) resolve({ samples, frames });
+      else requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+  }), ms);
+  assert.ok(seen.samples >= seen.frames / 3, `${seen.samples} samples in ${seen.frames} frames`);
+}
 
 test('startSampler records frames in a page and stop() returns them', async () => {
   const { chromium } = await import('playwright');
