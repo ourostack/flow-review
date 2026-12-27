@@ -22,9 +22,9 @@ jobs:
           for i in $(seq ${{ matrix.load }}); do (while :; do :; done) & done
           node probe-1100.mjs
           boot() { for i in $(seq 20); do rm -f /tmp/shown.log; SHOWN_LOG=/tmp/shown.log node --test --test-name-pattern='CDP boot capture' test/filmstrip.test.mjs > b.txt 2>&1 && echo "P1100 TOTAL BOOT $1 ok" || { echo "P1100 TOTAL BOOT $1 not ok"; grep -m1 'error:' -A3 b.txt | cut -c1-1500 | sed "s/^/P1100 B $1 /"; tail -4 /tmp/shown.log | sed "s/^/P1100 S $1 /"; }; done; }
-          boot fix
+          boot fix; boot fix
           git fetch -q origin main && git show FETCH_HEAD:lib/filmstrip.mjs > /tmp/main.mjs
           sed -i "s/pageShown, //; s/blankPicture, //; s/likerNext, //; s/showsPaint, //; s/takeSample, //" test/filmstrip.test.mjs
-          cp /tmp/main.mjs lib/filmstrip.mjs
+          cp /tmp/main.mjs lib/filmstrip.mjs; git show FETCH_HEAD:test/filmstrip.test.mjs > test/filmstrip.test.mjs
           boot main
           kill $(jobs -p) 2>/dev/null || true
