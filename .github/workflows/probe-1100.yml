@@ -24,7 +24,7 @@ jobs:
           boot() { for i in $(seq 8); do node --test --test-name-pattern='CDP boot capture' test/filmstrip.test.mjs > b.txt 2>&1 && echo "P1100 TOTAL BOOT $1 ok" || { echo "P1100 TOTAL BOOT $1 not ok"; grep -m1 'error:' -A3 b.txt | cut -c1-1500 | sed "s/^/P1100 B $1 /"; }; done; }
           boot fix
           git fetch -q origin main && git show FETCH_HEAD:lib/filmstrip.mjs > /tmp/main.mjs
-          sed -i "s/pageShown, //; s/blankPicture, //; s/likerNext, //; s/takeSample, //" test/filmstrip.test.mjs
+          sed -i "s/pageShown, //; s/blankPicture, //; s/likerNext, //; s/showsPaint, //; s/takeSample, //" test/filmstrip.test.mjs
           cp /tmp/main.mjs lib/filmstrip.mjs
           boot main
           kill $(jobs -p) 2>/dev/null || true
