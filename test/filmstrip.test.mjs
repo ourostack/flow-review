@@ -143,11 +143,13 @@ const pageNamed = (name, color) => `data:text/html,${encodeURIComponent(`<title>
 
 /**
  * Makes the page navigate to each of `urls` in turn, once during each capture, and keeps every picture taken with the
- * address it was taken of. `cutShort` navigates while the geometry is being read, after the picture: a read that waits in
- * the page stands in for a slow one, so the navigation really ends it. Otherwise it navigates once the geometry is in,
- * before the picture.
+ * address it was taken of. `when` says how the navigation falls:
+ * - 'during the read': after the picture, while the geometry is being read. A read that waits in the page stands in for
+ *   a slow one, so the navigation really ends it.
+ * - 'before the picture': once the geometry is in.
+ * - 'before the read': after the picture, and the geometry is read once the next page is up.
  */
-function navigateDuringCaptures(page, urls, { cutShort }) {
+function navigateDuringCaptures(page, urls, when) {
   const pictures = [];
   const evaluate = page.evaluate.bind(page);
   const screenshot = page.screenshot.bind(page);
@@ -155,9 +157,12 @@ function navigateDuringCaptures(page, urls, { cutShort }) {
   let read;
   let started;
   let reading = new Promise((resolve) => { started = resolve; });
+  let open;
+  let opened = new Promise((resolve) => { open = resolve; });
   page.evaluate = (fn, arg) => {
     if (arg !== 'sample' || !next) return evaluate(fn, arg);
-    read = cutShort ? evaluate(() => new Promise(() => {})) : evaluate(fn, arg);
+    if (when === 'before the read') read = opened.then(() => evaluate(fn, arg));
+    else read = when === 'during the read' ? evaluate(() => new Promise(() => {})) : evaluate(fn, arg);
     started();
     return read;
   };
@@ -168,9 +173,11 @@ function navigateDuringCaptures(page, urls, { cutShort }) {
     // The read is asked for just after the picture.
     await reading;
     reading = new Promise((resolve) => { started = resolve; });
-    if (cutShort) {
+    if (when !== 'before the picture') {
       const bytes = await take();
       await page.goto(url);
+      open();
+      opened = new Promise((resolve) => { open = resolve; });
       return bytes;
     }
     await read;
@@ -180,8 +187,8 @@ function navigateDuringCaptures(page, urls, { cutShort }) {
   return pictures;
 }
 
-for (const cutShort of [true, false]) {
-  test(`a page that navigates ${cutShort ? 'while its geometry is read' : 'between its geometry and its picture'} gives a frame of one page`, { timeout: 60_000 }, async () => {
+for (const when of ['during the read', 'before the picture', 'before the read']) {
+  test(`a frame shows one page when another opens ${when} of it`, { timeout: 60_000 }, async () => {
     const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
     const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-navigates-'));
@@ -201,19 +208,19 @@ for (const cutShort of [true, false]) {
         picture: pictures.find(({ bytes }) => bytes.equals(fs.readFileSync(path.join(outDir, frame.image))))?.url,
         geometry: frame.geometry?.elements.some((e) => e.label === 'Second'),
       });
-      const pictures = navigateDuringCaptures(page, [second], { cutShort });
+      const pictures = navigateDuringCaptures(page, [second], when);
       const { frames, errors } = await sample(page);
       assert.deepEqual(errors, []);
       assert.deepEqual(frames.map((frame) => frame.index), [0, 1]);
       assert.deepEqual(frames.map((frame) => shown(pictures, frame)), [0, 1].map(() => ({ url: second, picture: second, geometry: true })));
       assert.equal(pictures.length, 3, 'only the frame the navigation cut into is taken again');
 
-      // A page that navigates every time it is captured is said to, and keeps no geometry that could be another page's.
+      // One that opens another page every time it is captured is said to, and keeps no geometry that could be another page's.
       const restless = await open();
-      navigateDuringCaptures(restless, [second, third, fourth], { cutShort });
+      navigateDuringCaptures(restless, [second, third, fourth], when);
       const never = await sample(restless);
       assert.equal(never.errors.length, 1, JSON.stringify(never.errors));
-      assert.match(never.errors[0], cutShort ? /^frame 0 .*geometry: .*navigation/ : /^frame 0 .*navigated during each of 3 captures/);
+      assert.match(never.errors[0], when === 'during the read' ? /^frame 0 .*geometry: .*navigation/ : /^frame 0 .*geometry: another page opened .*3 times in a row/);
       assert.deepEqual(never.frames.map((frame) => !!frame.geometry), [false, true]);
     } finally {
       await browser.close();
@@ -221,6 +228,29 @@ for (const cutShort of [true, false]) {
     }
   });
 }
+
+test('a page that opens another and closes while its frame is taken keeps the picture, not another page\'s geometry', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-closes-'));
+  try {
+    const page = await browser.newPage();
+    await page.goto(pageNamed('First', 'red'));
+    const pictures = navigateDuringCaptures(page, [pageNamed('Second', 'blue')], 'before the picture');
+    const screenshot = page.screenshot;
+    page.screenshot = async (options) => { const bytes = await screenshot(options); await page.close(); return bytes; };
+    const frames = [];
+    const errors = [];
+    await takeSample({ page, outDir, baseAt: performance.now(), scheduledMs: 0, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
+    assert.equal(errors.length, 1, JSON.stringify(errors));
+    assert.match(errors[0], /another page opened while the frame was taken, and closed/);
+    assert.equal(frames[0].geometry, null);
+    assert.ok(pictures[0].bytes.equals(fs.readFileSync(path.join(outDir, frames[0].image))));
+  } finally {
+    await browser.close();
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+});
 
 test('a move within the page during a capture does not take the frame again', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
@@ -232,13 +262,12 @@ test('a move within the page during a capture does not take the frame again', { 
     await page.goto(first);
     const frames = [];
     const errors = [];
-    const sample = () => takeSample({ page, outDir, baseAt: performance.now(), scheduledMs: 0, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
-    await sample();
-    const pictures = navigateDuringCaptures(page, [`${first}#moved`], { cutShort: false });
-    await sample();
+    // The first frame too, which has none before it to be compared with.
+    const pictures = navigateDuringCaptures(page, [`${first}#moved`, `${first}#again`], 'before the picture');
+    for (const scheduledMs of [0, 200]) await takeSample({ page, outDir, baseAt: performance.now(), scheduledMs, phase: 'transition', windowIndex: 0, windowName: 'window-1', frames, errors });
     assert.deepEqual(errors, []);
-    assert.equal(pictures.length, 1);
-    assert.equal(frames[1].url, `${first}#moved`);
+    assert.equal(pictures.length, 2);
+    assert.deepEqual(frames.map((frame) => frame.url), [`${first}#moved`, `${first}#again`]);
     assert.equal(frames[1].geometry.documentId, frames[0].geometry.documentId);
   } finally {
     await browser.close();
@@ -246,7 +275,7 @@ test('a move within the page during a capture does not take the frame again', { 
   }
 });
 
-test('a navigation during a read leaves the strip complete', { timeout: 60_000 }, async () => {
+test('a navigation during a read adds no error of its own to the strip', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
