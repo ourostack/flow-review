@@ -1,0 +1,96 @@
+name: release
+
+# Releases main by itself: when a merge's checks have passed on main, the newest such commit becomes the next patch
+# version. scripts/release-plan.mjs picks it. The tag is that commit plus one that writes the version, which main never
+# needs. To release a minor or major version, raise package.json's version in a pull request. A run that fails, or finds
+# a newer commit still being checked, leaves nothing behind: the next merge's checks start it again, and so can you.
+on:
+  workflow_run:
+    workflows: [ci, ax-xray]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the tag and create its release
+      checks: read # read whether a commit's checks passed
+      issues: write # say so when a release fails
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: A tag whose release was never made gets it
+        run: |
+          tag=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+      - id: next
+        name: What to release
+        run: |
+          node scripts/release-plan.mjs > "$RUNNER_TEMP/next"
+          cat "$RUNNER_TEMP/next" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.next.outputs.version
+        name: Write the version
+        id: commit
+        env:
+          SHA: ${{ steps.next.outputs.sha }}
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          git checkout -q --detach "$SHA"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version > /dev/null
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q --allow-empty -m "Release $VERSION" -- package.json package-lock.json
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # Installed as a product installs it, before anybody can get it.
+      - if: steps.next.outputs.version
+        name: It installs and runs
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          mkdir "$RUNNER_TEMP/before" && cd "$RUNNER_TEMP/before" && npm init -y > /dev/null
+          npm install --save-dev --no-audit --no-fund "git+file://$GITHUB_WORKSPACE#$SHA"
+          test "$(npx --no-install flow-review --version)" = "$VERSION"
+      - if: steps.next.outputs.version
+        name: Release it
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+          TAG: v${{ steps.next.outputs.version }}
+          PREVIOUS: ${{ steps.next.outputs.previous }}
+        run: |
+          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "$SHA:refs/tags/$TAG"
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --notes-start-tag "$PREVIOUS"
+          echo "Released [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.next.outputs.version
+        name: The README's install line gets it
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          line=$(grep -m1 -oE 'npm install --save-dev github:ourostack/flow-review#[^ ]+' README.md)
+          mkdir "$RUNNER_TEMP/after" && cd "$RUNNER_TEMP/after" && npm init -y > /dev/null
+          echo "$line" && $line
+          test "$(npx --no-install flow-review --version)" = "$VERSION"
+      # One open issue, so a release that stops working is seen; the next failure adds nothing to it.
+      - if: failure()
+        name: Say that it failed
+        run: |
+          title="The release workflow failed, so merges aren't being released"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)
+          [ "$open" -gt 0 ] || gh issue create --title "$title" --body "[This run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) failed. Once the cause is fixed, the next merge releases everything since the last release; or start it with \`gh workflow run release.yml\`."
