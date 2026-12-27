@@ -174,21 +174,27 @@ function stallOneCapture(page, intervalMs, stall) {
     warmAt ??= performance.now();
     return png;
   };
-  return async () => {
+  const measure = () => {
     // A first capture over the interval is timed again, wholly after `warmAt`, and the cheaper one counts; a first one
     // within the interval makes the slot two intervals at most. So this is never less than the slot.
-    widest = Math.max(2 * intervalMs, Math.ceil(((performance.now() - warmAt) * 1.25) / intervalMs) * intervalMs);
+    widest ??= Math.max(2 * intervalMs, Math.ceil(((performance.now() - warmAt) * 1.25) / intervalMs) * intervalMs);
+  };
+  const action = async () => {
+    measure();
     captures = 0;
     let timer;
     const none = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no capture followed the stalled one (${captures} started, slots of ${widest} ms at most)`)), 30_000); });
     try { await Promise.race([nextStarted, none]); } finally { clearTimeout(timer); }
     return widest;
   };
+  // For a step that does something else first: what that takes is no part of what a capture cost.
+  action.measure = measure;
+  return action;
 }
 
 /** Makes the page note the time of each frame it draws, in `window.__drawnAt`. */
 const noteFrames = (page) => page.evaluate(() => {
-  window.__drawnAt = [];
+  window.__drawnAt = [performance.now()];
   const note = () => { window.__drawnAt.push(performance.now()); requestAnimationFrame(note); };
   requestAnimationFrame(note);
 });
@@ -212,9 +218,12 @@ const drawnSteadily = (page, ms, gapMs) => page.evaluate(({ ms, gapMs }) => new 
   requestAnimationFrame(frame);
 }), { ms, gapMs });
 
-/** How many slots of `slotMs` can fall in the stretches where the page itself drew no frame for half a slot or more. */
+/**
+ * How many slots of `slotMs` can fall in the stretches, since `noteFrames`, where the page itself drew no frame for half
+ * a slot or more.
+ */
 const slotsUndrawn = async (page, slotMs) => {
-  const at = await page.evaluate(() => window.__drawnAt);
+  const at = await page.evaluate(() => window.__drawnAt.concat(performance.now()));
   return at.slice(1).map((t, i) => t - at[i]).filter((gap) => gap >= slotMs / 2).reduce((n, gap) => n + Math.ceil(gap / slotMs), 0);
 };
 
@@ -271,6 +280,7 @@ test('a page opened during the step is sampled between screenshots too', { timeo
     const { record, transitionError } = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'opened', intervalMs: 300, observationMs: 600, maxWindowMs: 60_000,
       action: async () => {
+        stalled.measure();
         const from = performance.now();
         await page.goto(`data:text/html,${encodeURIComponent(next)}`);
         await noteFrames(page);
@@ -1156,7 +1166,7 @@ test('a change after the page settled is a post-settle jump, though the test pro
         // so the action ends after it (#606): only the page's own clock places the hop after the settle point.
         const at = await page.evaluate(() => {
           setTimeout(() => { document.querySelector('#note').style.marginTop = '64px'; }, 300);
-          return { at: performance.now(), documentId: window.__fr?.doc ?? 'untracked' };
+          return { at: performance.now(), documentId: window.__fr?.doc ?? String(performance.timeOrigin) };
         });
         settled(page, at);
         const held = performance.now();

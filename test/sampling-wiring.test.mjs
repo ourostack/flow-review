@@ -25,7 +25,7 @@ test('checks.sampling judges each step and only when asked', { timeout: 120_000 
   assert.deepEqual(of('fast').filter((f) => !f.pass), []);
   // A goto step is sampled from the page's first frame: its boot skeleton is seen, not lost to the navigation.
   const boot = of('boot').filter((f) => !f.pass);
-  // The goto returns at load, with the boot skeleton still up: only samples taken from the first frame can say so.
+  // The goto returns at load, with the boot skeleton still up: only samples of the page it opened can say so.
   assert.deepEqual(boot.map((f) => [f.step, f.check, f.measured]), [['open', 'settleTime', 'never settled']]);
   const bad = of('slow').filter((f) => !f.pass);
   assert.deepEqual(bad.map((f) => [f.step, f.check]), [['load', 'skeletonDwell']]);
