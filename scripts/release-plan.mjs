@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 /** The checks main's branch rules require; a release needs both on main's own commit. */
 export const CHECKS = ['ci-ok', 'xray'];
 /** A change to these alone reaches nobody who installs flow-review, so it waits for the next release. */
-export const NOT_SHIPPED = ['.agents', '.github', 'test', 'docs', 'AGENTS.md', 'CONTRIBUTING.md', 'README.md', 'scripts/release-plan.mjs'];
+export const NOT_SHIPPED = ['.agents', '.github', 'test', 'docs', 'AGENTS.md', 'CONTRIBUTING.md', 'README.md', 'upstream-sources.lock.json', 'scripts/release-plan.mjs'];
 
 const parse = (v) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
 const newer = (a, b) => { const i = a.findIndex((n, k) => n !== b[k]); return i >= 0 && a[i] > b[i]; };
@@ -26,7 +26,11 @@ export async function plan({ git, passed, main = 'origin/main' }) {
   const released = git('merge-base', previous, main);
   const workflows = git('rev-parse', `${main}:.github/workflows`);
   for (const sha of git('rev-list', '--first-parent', `${released}..${main}`).split('\n').filter(Boolean)) {
-    if (!git('diff', '--name-only', released, sha, '--', '.', ...NOT_SHIPPED.map((p) => `:(exclude)${p}`))) continue;
+    if (!git('diff', '--name-only', released, sha, '--', '.', ...NOT_SHIPPED.map((p) => `:(exclude)${p}`))) {
+      // main is back to what was released (a revert, say), so nothing older is wanted either.
+      if (await passed(sha)) break;
+      continue;
+    }
     // GitHub refuses a workflow's push of a commit whose workflow files no branch has.
     if (git('rev-parse', `${sha}:.github/workflows`) !== workflows) return { why: `main's workflow files changed after ${sha}; the commit that changed them is next, once its checks pass` };
     if (await passed(sha)) return { sha, previous, version: nextVersion(previous, JSON.parse(git('show', `${sha}:package.json`)).version) };

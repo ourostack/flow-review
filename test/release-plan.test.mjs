@@ -70,3 +70,16 @@ test('a commit older than main\'s workflow files is never pushed', async (t) => 
   assert.match((await next((sha) => sha !== newest)).why, /workflow files changed after/);
   assert.equal((await next()).sha, newest);
 });
+
+test('a change that main took back is not released', async (t) => {
+  const { commit, next } = repo(t);
+  commit({ 'lib/a.mjs': '1' });
+  commit({ 'lib/a.mjs': '0' });
+  assert.match((await next()).why, /nothing people install/);
+});
+
+test('the release workflow finds the README\'s install line', () => {
+  const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const pattern = /grep -m1 -oE '([^']+)' README\.md/.exec(read('.github/workflows/release.yml'))[1];
+  assert.match(new RegExp(pattern).exec(read('README.md'))?.[0] ?? '', /^npm install .*#semver:0\.x$/);
+});
