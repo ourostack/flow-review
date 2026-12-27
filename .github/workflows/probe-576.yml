@@ -1,0 +1,32 @@
+name: probe-576
+on:
+  push:
+    branches: ['probe/576-**']
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npx playwright install --only-shell chromium
+      - name: The whole suite, more files at once than the runner has cores, three times
+        run: |
+          nproc
+          for i in 1 2 3; do
+            node --test --test-concurrency=16 test/*.test.mjs > out.txt 2>&1 || true
+            echo "ROUND $i: $(grep -E '^# (pass|fail)' out.txt | tr '\n' ' ')"
+            grep -E -A12 '^ *not ok' out.txt | grep -E "not ok|error:|expected:|actual:|location|failureType" | sed 's/^/FAIL /' || true
+          done
