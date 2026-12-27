@@ -139,7 +139,11 @@ test('the longest stretch without a geometry sample is measured per window', () 
     { window: 0, fromMs: 450, gapMs: 150 }, 'one that ended before it does not');
 });
 
-test('a screenshot that overruns its slot while the page draws is covered by its geometry samples, not missed', { timeout: 20_000 }, async () => {
+// The widest interval the sampler can have chosen: 1.25 times what a capture cost it, and those captures all came between
+// the call and the action. A stall made to cover slots is sized by this, since on a busy machine captures cost more (#576).
+const widestInterval = (intervalMs, beforeActionMs) => Math.ceil((beforeActionMs * 1.25) / intervalMs) * intervalMs;
+
+test('a screenshot that overruns its slot while the page draws is covered by its geometry samples, not missed', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
@@ -154,18 +158,20 @@ test('a screenshot that overruns its slot while the page draws is covered by its
     let stallOver;
     const stalled = new Promise((resolve) => { stallOver = resolve; });
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    // As a slow WebKit screenshot does (#587): one capture runs 900 ms past its slot, but the page keeps drawing, so
+    // As a slow WebKit screenshot does (#587): one capture runs three slots or more past its own, but the page keeps drawing, so
     // its animation-frame sampler records geometry through the slots the screenshot missed.
     page.screenshot = async (options) => {
-      if (acting && stalls++ === 0) { await sleep(900); stallOver(); }
+      if (acting && stalls++ === 0) { await sleep(3 * widest); stallOver(); }
       return screenshot(options);
     };
     // The sampler can skip frames to keep its share of the main thread down, so a 300 ms interval leaves room for
-    // several samples, and the stall runs through at least two whole slots. The action runs on well past the stall, so the sampler meets the slots it missed.
+    // several samples. The action runs on well past the stall, so the sampler meets the slots it missed.
+    let widest;
+    const called = performance.now();
     const covered = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'covered',
-      action: () => { acting = true; return Promise.race([stalled.then(() => sleep(800)), sleep(4000)]); },
-      intervalMs: 300, observationMs: 600, maxWindowMs: 5000,
+      action: () => { widest = widestInterval(300, performance.now() - called); acting = true; return stalled.then(() => sleep(2 * widest)); },
+      intervalMs: 300, observationMs: 600, maxWindowMs: 40_000,
     });
     const { record } = covered;
     assert.equal(record.missedIntervals, 0, JSON.stringify(record.errors));
@@ -253,7 +259,7 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
   }
 });
 
-test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 20_000 }, async () => {
+test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
@@ -270,25 +276,28 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     // Only the first capture after calibration, once the action has started, stalls. The sampler widens its interval
     // to what one capture costs, which on a busy runner (and for WebKit's screenshots) can pass 180 ms (#587), so the
-    // stall is long next to any interval, and the action runs on past it so the sampler meets the slots it missed.
+    // stall is three times the widest it can be, and the action runs on past it so the sampler meets the slots it missed.
     // The stall blocks the page's main thread too, so its own animation-frame sampler can't cover the slots either.
     page.screenshot = async (options) => {
       if (acting && stalls++ === 0) {
-        await page.evaluate(() => { const end = performance.now() + 600; while (performance.now() < end); });
+        await page.evaluate((ms) => { const end = performance.now() + ms; while (performance.now() < end); }, stallMs);
         stallOver();
       }
       return screenshot(options);
     };
+    let widest;
+    let stallMs;
+    const called = performance.now();
     const missed = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'missed',
-      action: () => { acting = true; return Promise.race([stalled.then(() => sleep(300)), sleep(2500)]); },
-      intervalMs: 40, observationMs: 400, maxWindowMs: 3000,
+      action: () => { widest = widestInterval(40, performance.now() - called); stallMs = Math.max(600, 3 * widest); acting = true; return stalled.then(() => sleep(2 * widest)); },
+      intervalMs: 40, observationMs: 400, maxWindowMs: 40_000,
     });
     assert.ok(missed.record.missedIntervals > 0, `sampled every ${missed.record.effectiveIntervalMs} ms: ${JSON.stringify(missed.record.errors)}`);
     assert.equal(missed.record.complete, false);
     assert.ok(missed.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
-    // The stall left 600 ms with no geometry at all, so a change shorter than that could be missed, and the record says so.
-    assert.ok(missed.record.longestSampleGapMs >= 550, `longest stretch without a sample: ${missed.record.longestSampleGapMs} ms`);
+    // The stall left that long with no geometry at all, so a change shorter than that could be missed, and the record says so.
+    assert.ok(missed.record.longestSampleGapMs >= stallMs - 50, `longest stretch without a sample: ${missed.record.longestSampleGapMs} ms`);
     assert.ok(missed.record.notices.some((n) => n.includes(`no geometry was sampled for ${missed.record.longestSampleGapMs} ms`) && /shorter than that can be missed/.test(n)),
       JSON.stringify(missed.record.notices));
 

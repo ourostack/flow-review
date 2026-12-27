@@ -60,6 +60,9 @@ test('findings follow the Finding shape and sampleChecks runs all four', () => {
   assert.ok(bad.check === 'skeletonDwell' && bad.threshold && bad.label && bad.fix && typeof bad.measured === 'number');
 });
 
+/** Waits until the page's sampler has several samples, the last at least `ms` in: a busy machine draws few frames in any fixed time. */
+const sampled = (page, ms = 0) => page.waitForFunction((ms) => window.__frSamples?.length > 4 && window.__frSamples.at(-1).t >= ms, ms);
+
 test('startSampler records frames in a page and stop() returns them', async () => {
   const { chromium } = await import('playwright');
   const browser = await launchBrowser(chromium).catch(() => null);
@@ -68,7 +71,7 @@ test('startSampler records frames in a page and stop() returns them', async () =
     const page = await browser.newPage();
     await page.setContent('<div id=a>hello</div><div class=skeleton></div>');
     const sampler = await startSampler(page);
-    await page.waitForTimeout(200);
+    await sampled(page);
     const samples = await sampler.stop();
     assert.ok(samples.length > 3 && samples[0].skel === 1 && samples[0].text > 0);
   } finally { await browser.close(); }
@@ -88,7 +91,7 @@ test('startSampler + motionSpan({ reducedMotion }) catches a running CSS loop; a
     await startSampler(page);
     const framesBefore = await page.evaluate(() => window.__frames);
     const sampler = await startSampler(page);
-    await page.waitForTimeout(500);
+    await sampled(page, 500);
     const samples = await sampler.stop();
     const frames = await page.evaluate(() => window.__frames) - framesBefore;
     assert.ok(samples.length > 3 && samples.length <= frames, `one sampling loop, not two: ${samples.length} samples over ${frames} frames`);
@@ -108,7 +111,7 @@ test('startSampler({ boot }) samples the page a navigation loads', async () => {
     const page = await browser.newPage();
     const sampler = await startSampler(page, { boot: true });
     await page.goto('data:text/html,<div class=skeleton>loading</div>');
-    await page.waitForTimeout(300);
+    await sampled(page);
     const samples = await sampler.stop();
     assert.ok(samples.length > 3, `got ${samples.length} samples`);
     assert.equal(samples[0].skel, 1);
