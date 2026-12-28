@@ -174,8 +174,8 @@ one, it corrects both.
   measurements beside one other busy process. So with `calibrate`, a page that measures more than 5% off the profile's
   factor gets DevTools' rate corrected and is measured again, up to six times and to at most four times the profile's
   rate. On those runners the slowdown doesn't rise smoothly with the rate: it was 3.5× at rate 4, 3.7× at 4.5, 3.4× at 5
-  and 4.1× at 5.5 (#1126). So the correction goes between the nearest readings either side of the factor, and until it
-  has one on each side it moves the rate by at least 10%. `cpu.rate` stays the profile's factor, `cpu.appliedRate` is the rate the page is
+  and 4.1× at 5.5 (#1126). So the correction goes between neighbouring readings either side of the factor. Without such a
+  pair, every correction after the first moves the rate by at least 10%. `cpu.rate` stays the profile's factor, `cpu.appliedRate` is the rate the page is
   left at, and `cpu.calibration` has each measurement. `cpu.within` says whether the last one was within ±10%. A page
   that wasn't is still left throttled, so check `cpu.within` before you rely on the factor.
 
