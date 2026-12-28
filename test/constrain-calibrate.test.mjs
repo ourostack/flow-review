@@ -104,19 +104,20 @@ test('a measurement takes three pairs, more while they scatter, and at most fift
   assert.equal(enoughPairs(wild, { precision }), true, 'fifteen is the most');
 });
 
-test("a page whose slowdown dips as the rate rises is brought to its factor, where following the slope stops in the dip (#1126)", async () => {
+test("a page whose slowdown dips as the rate rises is brought to its factor, where following the slope runs out of corrections short of it (#1126)", async () => {
   // The middle readings of a page at each DevTools rate on GitHub's quiet macOS runners, joined up.
   const curve = [[4, 3.51], [4.5, 3.73], [5, 3.41], [5.5, 4.08], [6, 4.68], [7, 5.11], [8, 6.64], [16, 12.42]];
   const at = (rate) => { const i = Math.max(1, curve.findIndex(([r]) => r >= rate)); const [[r0, f0], [r1, f1]] = [curve[i - 1], curve[i]]; return f0 + ((f1 - f0) * (rate - r0)) / (r1 - r0); };
   const settle = async (next) => {
     let rate = 4;
-    const m = await converge({ target: 4, tolerance: 0.1, aim: 0.05, maxCorrections: 6, next, measure: async () => ({ achieved: at(rate) }), correct: async (k) => { rate *= k; return { strength: k }; } });
+    const m = await converge({ target: 4, tolerance: 0.1, aim: 0.05, maxCorrections: 4, next, measure: async () => ({ achieved: at(rate) }), correct: async (k) => { rate *= k; return { strength: k }; } });
     return { ...m, rate };
   };
   const m = await settle(bracketCorrection);
   assert.ok(within(m.achieved, 4, 0.05), `${m.achieved}× at rate ${m.rate}`);
   assert.ok(m.rate > 5.3 && m.rate < 5.7, `rate ${m.rate}`);
-  assert.ok(m.corrections <= 5, `${m.corrections} corrections`);
+  const slope = await settle(nextCorrection);
+  assert.ok(!within(slope.achieved, 4, 0.05), `following the slope: ${slope.achieved}× at rate ${slope.rate}`);
 });
 
 test('between two readings either side of the target the correction goes between them, and otherwise at least 10%', () => {
