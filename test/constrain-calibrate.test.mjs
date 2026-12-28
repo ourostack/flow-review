@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { pairedFactor, roundsFactor, nextCorrection, converge, within, medianError, enoughPairs, enoughRounds } from '../lib/constrain-calibrate.mjs';
+import { pairedFactor, roundsFactor, nextCorrection, bracketCorrection, converge, within, medianError, enoughPairs, enoughRounds } from '../lib/constrain-calibrate.mjs';
 
 test('a paired factor is the median of each pair, so a slow moment slows both halves and cancels', () => {
   // The runner ran at half speed for the second pair: a single baseline (100 ms) would read 8× there.
@@ -102,6 +102,40 @@ test('a measurement takes three pairs, more while they scatter, and at most fift
   const wild = [3, 4, 5.5, 3.1, 6, 2.8, 4.4, 5, 3.3, 5.8, 2.9, 4.1, 5.2, 3.4, 4.6];
   assert.equal(enoughPairs(wild.slice(0, 14), { precision }), false, 'nor fourteen that scatter as much');
   assert.equal(enoughPairs(wild, { precision }), true, 'fifteen is the most');
+});
+
+test("a page whose slowdown dips as the rate rises is brought to its factor, where following the slope runs out of corrections short of it (#1126)", async () => {
+  // The middle readings of a page at each DevTools rate on GitHub's quiet macOS runners, joined up.
+  const curve = [[4, 3.51], [4.5, 3.73], [5, 3.41], [5.5, 4.08], [6, 4.68], [7, 5.11], [8, 6.64], [16, 12.42]];
+  const at = (rate) => { const i = Math.max(1, curve.findIndex(([r]) => r >= rate)); const [[r0, f0], [r1, f1]] = [curve[i - 1], curve[i]]; return f0 + ((f1 - f0) * (rate - r0)) / (r1 - r0); };
+  const settle = async (next, first) => {
+    let rate = 4;
+    let n = 0;
+    const m = await converge({ target: 4, tolerance: 0.1, aim: 0.05, maxCorrections: first ? 6 : 4, next, measure: async () => ({ achieved: n++ === 0 && first ? first : at(rate) }), correct: async (k) => { rate *= k; return { strength: k }; } });
+    return { ...m, rate };
+  };
+  const m = await settle(bracketCorrection);
+  assert.ok(within(m.achieved, 4, 0.05), `${m.achieved}× at rate ${m.rate}`);
+  assert.ok(m.rate > 5.3 && m.rate < 5.7, `rate ${m.rate}`);
+  // A false first reading doesn't hold every later step just under it.
+  const misled = await settle(bracketCorrection, 4.5);
+  assert.ok(misled.rate > 4.2, `rate ${misled.rate} after a false 4.5× at 4`);
+  const slope = await settle(nextCorrection);
+  assert.ok(!within(slope.achieved, 4, 0.05), `following the slope: ${slope.achieved}× at rate ${slope.rate}`);
+});
+
+test('between two readings either side of the target the correction goes between them, and otherwise at least 10%', () => {
+  const next = bracketCorrection(4, [{ strength: 1, achieved: 3.5 }, { strength: 1.4, achieved: 4.6 }]);
+  assert.ok(1.4 * next > 1 && 1.4 * next < 1.4, `${1.4 * next}`);
+  assert.equal(bracketCorrection(4, [{ strength: 1, achieved: 3.8 }]), 4 / 3.8, 'the plain ratio first');
+  assert.equal(bracketCorrection(4, [{ strength: 1, achieved: 3.5 }, { strength: 1.1, achieved: 3.8 }]), 1.1);
+  assert.equal(bracketCorrection(4, [{ strength: 1, achieved: 4.6 }, { strength: 0.9, achieved: 4.2 }]), 1 / 1.1);
+  assert.equal(bracketCorrection(4, [{ strength: 1, achieved: 1 }]), 2, 'at most 2×');
+  // The crossing between neighbours counts, whatever a stronger setting read since.
+  const near = 1.5 * bracketCorrection(4, [{ strength: 1.09, achieved: 3.7 }, { strength: 1.2, achieved: 4.3 }, { strength: 1.5, achieved: 3.8 }]);
+  assert.ok(near > 1.09 && near < 1.2, `${near}`);
+  // A stronger setting that read lower is no bracket: it goes on up.
+  assert.ok(bracketCorrection(4, [{ strength: 1, achieved: 4.3 }, { strength: 1.2, achieved: 3.5 }]) >= 1.1);
 });
 
 test('4× ±10% is 3.6× to 4.4×, both ends included', () => {
