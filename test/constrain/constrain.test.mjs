@@ -184,6 +184,7 @@ test('pages: a page whose throttling gives less than its rate is corrected to th
   assert.equal(e.cpu.appliedRate, 4);
   // One that never slows the page past 3.5×, whatever the rate, says it missed (#1126); one not measured says nothing.
   const stuck = async (method, params) => (method === 'Runtime.evaluate' && rate > 1 && /return time\(\d+\)/.test(params.expression) ? { result: { value: 350 } } : exact(method, params));
+  rate = 1;
   const missed = await applyCdpConstraints(stuck, settings, { calibrate: true, network: false });
   assert.equal(missed.cpu.achieved, 3.5);
   assert.equal(missed.cpu.within, false);
