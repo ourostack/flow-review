@@ -172,6 +172,7 @@ test('pages: a page whose throttling gives less than its rate is corrected to th
   assert.ok(r.cpu.appliedRate > 6 && r.cpu.appliedRate < 7.5, `by setting DevTools' rate to ${r.cpu.appliedRate}`);
   assert.ok(r.cpu.corrections >= 1);
   assert.equal(rate, r.cpu.appliedRate, 'and the page is left at that rate');
+  assert.equal(r.cpu.within, true);
   // A throttler that gives its rate needs no correction.
   const exact = async (method, params) => {
     if (method === 'Emulation.setCPUThrottlingRate') { rate = params.rate; return {}; }
@@ -181,6 +182,12 @@ test('pages: a page whose throttling gives less than its rate is corrected to th
   const e = await applyCdpConstraints(exact, settings, { calibrate: true, network: false });
   assert.equal(e.cpu.corrections, 0);
   assert.equal(e.cpu.appliedRate, 4);
+  // One that never slows the page past 3.5×, whatever the rate, says it missed (#1126); one not measured says nothing.
+  const stuck = async (method, params) => (method === 'Runtime.evaluate' && rate > 1 && /return time\(\d+\)/.test(params.expression) ? { result: { value: 350 } } : exact(method, params));
+  const missed = await applyCdpConstraints(stuck, settings, { calibrate: true, network: false });
+  assert.equal(missed.cpu.achieved, 3.5);
+  assert.equal(missed.cpu.within, false);
+  assert.equal((await applyCdpConstraints(exact, settings, { network: false })).cpu.within, null);
 });
 
 test('pages: a page whose readings scatter is measured in more pairs, up to fifteen, and a steady one in five', async () => {

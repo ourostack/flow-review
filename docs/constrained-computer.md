@@ -174,7 +174,8 @@ one, it corrects both.
   measurements beside one other busy process. So with `calibrate`, a page that measures more than 5% off the profile's
   factor gets DevTools' rate corrected and is measured again, as the tree's constraint is, up to four times and to at
   most four times the profile's rate. `cpu.rate` stays the profile's factor, `cpu.appliedRate` is the rate the page is
-  left at, and `cpu.calibration` has each measurement.
+  left at, and `cpu.calibration` has each measurement. `cpu.within` says whether the last one was within ±10%. A page
+  that wasn't is still left throttled, so check `cpu.within` before you rely on the factor.
 
 The factor is relative to this computer at the moment it runs: on a busy computer the baseline is slower too. On a
 heavily loaded computer, and on Apple silicon, where a process can move between performance and efficiency cores, the
