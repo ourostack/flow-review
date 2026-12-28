@@ -7,7 +7,9 @@ import http from 'node:http';
 const [iterations, url] = process.argv.slice(2);
 // The grandchild settles the loop first (baseline): until V8 has its fastest code for it, it runs about 3.5 times slower,
 // and a run timed before that against one timed after read 1.15× or 8× for a constraint of 4×.
-const grandchild = spawnSync(process.execPath, ['--input-type=module', '-e', `import { timeSpin, baseline } from ${JSON.stringify(new URL('../../../lib/constrain-calibrate.mjs', import.meta.url).href)}; baseline(20); console.log(timeSpin(${Number(iterations)}, 3));`], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } });
+// V8 compiles that code on another thread, and when it loses the race the loop can stay slow for good (2 of 180 runs under
+// this constraint on Linux). Compiled on the loop's own thread, it was fast in all 360.
+const grandchild = spawnSync(process.execPath, ['--no-concurrent-recompilation', '--input-type=module', '-e', `import { timeSpin, baseline } from ${JSON.stringify(new URL('../../../lib/constrain-calibrate.mjs', import.meta.url).href)}; baseline(20); console.log(timeSpin(${Number(iterations)}, 3));`], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } });
 const out = { grandchildMs: Number(grandchild.stdout.trim()), env: process.env.FLOW_REVIEW_CONSTRAINED ? JSON.parse(process.env.FLOW_REVIEW_CONSTRAINED) : null, proxy: process.env.HTTP_PROXY ?? null };
 let t = performance.now();
 for (let i = 0; i < 5; i++) fs.statSync(process.execPath);
