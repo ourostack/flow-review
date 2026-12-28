@@ -210,6 +210,8 @@ test('pages: DevTools throttles CPU about 4× and slows the network', async (t) 
     // Each part closes its browser before the next starts. Chromium slows a page by holding its main thread in a busy
     // wait for the slowed share of every moment, so a throttled page left open keeps a core busy, idle or not: on a
     // three-core runner it starves the next page's throttling and halves the slowdown measured there.
+    // ±25% rejects the 2.3–2.8× that rate 4 sometimes gives on GitHub's macOS runners when it isn't corrected (#26); ±40%
+    // let most of it through.
     await t.test('a Playwright page', async () => {
       try {
         const b = await launch();
@@ -218,7 +220,7 @@ test('pages: DevTools throttles CPU about 4× and slows the network', async (t) 
         const r = await constrainPage(page, settings, { calibrate: true });
         console.log(`a Playwright page: ${r.cpu.achieved}× (${r.cpu.baselineMs} ms -> ${r.cpu.constrainedMs} ms; pairs ${r.cpu.factors.join(', ')})`);
         assert.equal(r.cpu.rate, 4);
-        assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
+        assert.ok(within(r.cpu.achieved, 4, 0.25), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
         const ms = await fetchMs(page);
         assert.ok(ms >= 290, `a fetch took ${ms.toFixed(0)} ms under 300 ms of latency`);
         const inTree = await constrainPage(await b.newPage(), { ...settings, tree: { cpu: 'duty-cycle' } });
@@ -245,7 +247,7 @@ test('pages: DevTools throttles CPU about 4× and slows the network', async (t) 
           const r = handle.applied.find((a) => a.url.startsWith(url));
           assert.ok(r, `the page at ${url} was constrained: ${JSON.stringify(handle.applied.map((a) => a.url))}`);
           console.log(`a page on its debugging port: ${r.cpu.achieved}× (${r.cpu.baselineMs} ms -> ${r.cpu.constrainedMs} ms; pairs ${r.cpu.factors.join(', ')})`);
-          assert.ok(within(r.cpu.achieved, 4, 0.4), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
+          assert.ok(within(r.cpu.achieved, 4, 0.25), `the page measured ${r.cpu.achieved}×: ${JSON.stringify(r.cpu.calibration)}`);
           const ms = await fetchMs(page);
           assert.ok(ms >= 290, `a fetch took ${ms.toFixed(0)} ms under 300 ms of latency`);
         } finally { await handle.close(); }
