@@ -172,8 +172,10 @@ one, it corrects both.
   the page gets more than its share; on GitHub's macOS runners the factor measured 3.5–4.1×, and dips lower when the
   wake-ups are late for long: 2.3–2.4× for whole calibrations in failing runs (#26, #186), and 2.4–2.8× for most first
   measurements beside one other busy process. So with `calibrate`, a page that measures more than 5% off the profile's
-  factor gets DevTools' rate corrected and is measured again, as the tree's constraint is, up to four times and to at
-  most four times the profile's rate. `cpu.rate` stays the profile's factor, `cpu.appliedRate` is the rate the page is
+  factor gets DevTools' rate corrected and is measured again, up to six times and to at most four times the profile's
+  rate. On those runners the slowdown doesn't rise smoothly with the rate: it was 3.5× at rate 4, 3.7× at 4.5, 3.4× at 5
+  and 4.1× at 5.5 (#1126). So the correction goes between the nearest readings either side of the factor, and until it
+  has one on each side it moves the rate by at least 10%. `cpu.rate` stays the profile's factor, `cpu.appliedRate` is the rate the page is
   left at, and `cpu.calibration` has each measurement. `cpu.within` says whether the last one was within ±10%. A page
   that wasn't is still left throttled, so check `cpu.within` before you rely on the factor.
 
