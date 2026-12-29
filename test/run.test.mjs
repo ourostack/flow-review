@@ -164,11 +164,24 @@ test('past the cap, repeats are still one fault each, other faults are still sai
   assert.equal(r.status, 1, r.stderr);
   const { report, findings } = read(out);
   const bad = findings.filter((f) => !f.pass);
-  // 27 faint lines, then 27 others: 25 of each are said one by one and 2 are counted, and none of the first set twice.
+  // 27 faint lines, then 27 others: 25 of each are said one by one and 2 are counted, until a capture has room to name
+  // the first set's two; none is counted twice.
   assert.equal(report.summary.failures, 54, JSON.stringify(bad));
   const rest = bad.filter((f) => f.more);
-  assert.deepEqual(rest.map((f) => [f.more, f.seenAt?.length ?? 1]), [[2, 2], [2, 1]], JSON.stringify(rest));
+  assert.deepEqual(rest.map((f) => [f.more, f.seenAt?.length ?? 1]), [[2, 1]], JSON.stringify(rest));
+  const late = bad.filter((f) => /^p:nth-child\(2[67]\)$/.test(f.selector) && f.step === 'all');
+  assert.deepEqual(late.map((f) => f.seenAt), [['all', 'fewer'], ['all', 'fewer']], JSON.stringify(late));
+  for (const f of findings) assert.deepEqual(validate('finding', f), [], JSON.stringify(f));
   assert.ok(bad.find((f) => f.step === 'all' && f.selector === 'p:nth-child(4)').evidence, 'the fourth had no crop until the first three were gone');
+  fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('two fields that say nothing are two faults, though each is where the other was', { timeout: 120_000 }, () => {
+  const out = path.join(scratch, 'repeat-wizard');
+  const r = cli('run', 'test/fixtures/repeat/wizard/*.flow.json', '--out', out);
+  assert.equal(r.status, 1, r.stderr);
+  const bad = read(out).findings.filter((f) => !f.pass && f.check === 'axe');
+  assert.deepEqual(bad.map((f) => f.seenAt ?? [f.step]), [['one', 'still'], ['two', 'end']], JSON.stringify(bad));
   fs.rmSync(out, { recursive: true, force: true });
 });
 

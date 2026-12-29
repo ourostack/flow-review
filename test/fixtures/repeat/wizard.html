@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Wizard fixture</title></head>
+<body style="background: #fff; color: #111; font: 16px/1.5 sans-serif">
+<main><h1>Join</h1><p id="field"><input type="email"></p><button id="next">Next</button></main>
+<script>
+  document.getElementById('next').onclick = () => { document.getElementById('field').innerHTML = '<input type="email">'; };
+</script>
+</body>
+</html>

@@ -140,6 +140,11 @@ test('deadSpace: the room beside a small dialog\'s button is not dead space; a l
   const dialog = (style, body) => `<main><h1>Page</h1></main><div role="dialog" aria-modal="true" aria-label="Rename" style="position:fixed;top:40px;left:40px;padding:16px;box-sizing:content-box;background:#fff;${style}">${body}</div>`;
   const form = '<label style="display:block">Name<input style="display:block;width:100%;height:32px"></label><button style="margin-top:8px;width:96px;height:56px">Save</button>';
   await both('deadSpace', dialog('width:224px', form), dialog('width:320px;height:320px', '<p>One line.</p>'));
+  // The same room beside the button of a wider dialog.
+  const wide = (w, h) => `<label style="display:block">Name<input style="display:block;width:100%;height:32px"></label><button style="margin-top:8px;width:${w}px;height:${h}px">Save</button>`;
+  await both('deadSpace', dialog('width:480px', wide(96, 48)), dialog('width:640px;height:280px', `<div style="height:168px;background:#ddd">${'Words. '.repeat(20)}</div><button style="margin-top:8px;width:96px;height:48px">Save</button>`));
+  // A long empty column that stops just short of an edge.
+  await both('deadSpace', dialog('width:224px', form), dialog('width:352px;height:720px', `<h2 style="margin:0;height:72px;background:#ddd">Rename this book</h2><div style="width:232px;height:648px;background:#ddd">A list</div>`));
   // A blank strip under the form, less than 120 px high: nothing is beside it, so the dialog is simply too tall.
   await both('deadSpace', dialog('width:320px', form.replace('width:96px', 'width:100%')), dialog('width:320px;height:210px', form.replace('width:96px', 'width:100%')));
 });

@@ -28,6 +28,12 @@ test('a start command that fails says why on the line that says it failed', asyn
   try {
     await assert.rejects(app('node srver.mjs'), /^Error: the app exited \(1\) before http:\/\/127\.0\.0\.1:1\/ answered: Error: Cannot find module .*srver\.mjs'$/);
     await assert.rejects(app('node -e "console.error(\'port taken\'); process.exit(3)"'), /answered: port taken$/);
+    const says = (...lines) => app(`node -e "process.stderr.write(Buffer.from('${Buffer.from(lines.join('\n')).toString('base64')}', 'base64')); process.exitCode = 1"`);
+    await assert.rejects(says('/app/server.js:3', 'const port = ;', '             ^', '', "SyntaxError: Unexpected token ';'", '    at wrapSafe (node:internal/modules/cjs/loader:1692:18)', '', 'Node.js v24.1.0'), /answered: SyntaxError: Unexpected token ';' \(\/app\/server\.js:3\)$/);
+    await assert.rejects(says('panic: DATABASE_URL is not set', '', 'goroutine 1 [running]:', 'main.main()', '\t/app/main.go:9 +0x1d', 'exit status 2'), /answered: panic: DATABASE_URL is not set \(\/app\/main\.go:9\)$/);
+    await assert.rejects(says('Exception in thread "main" java.lang.IllegalStateException: DATABASE_URL is not set', '\tat com.app.Main.start(Main.java:12)', '\tat com.app.Main.main(Main.java:5)'), /IllegalStateException: DATABASE_URL is not set \(Main\.java:12\)$/);
+    await assert.rejects(says('Error: optional cache not configured, continuing', '/app/server.js:9', "  throw new Error('DATABASE_URL is not set');", '  ^', '', 'Error: DATABASE_URL is not set', '    at Object.<anonymous> (/app/server.js:9:9)'), /answered: Error: DATABASE_URL is not set \(\/app\/server\.js:9\)$/);
+    await assert.rejects(says('Traceback (most recent call last):', '  File "/app/main.py", line 1, in <module>', '    import flsk', "ModuleNotFoundError: No module named 'flsk'"), /answered: ModuleNotFoundError: No module named 'flsk' \(\/app\/main\.py:1\)$/);
     await assert.rejects(app(`node -e "console.error('npm error code ELIFECYCLE\\nError: no database'); process.exit(1)"`), /answered: Error: no database$/);
   } finally {
     await stopApps();
@@ -41,6 +47,12 @@ test('schema: a mistyped step key is one line that names the key meant', () => {
   const both = validate('flow', { ...web, steps: [{ act: { role: 'button', name: 'Talk', verb: 'smash', during: [{ captur: { moment: 'x' } }] } }] }).join('\n');
   assert.match(both, /unknown step "captur"/);
   assert.match(both, /\/steps\/0\/act\/verb must be equal to one of/, 'a real error beside the typo is still said');
+  for (const theme of ['light', 'dark']) assert.deepEqual(validate('flow', { ...web, themeSteps: { [theme]: [{ gotoo: '/' }] } }), [`/themeSteps/${theme}/0 unknown step "gotoo"; did you mean "goto"?`]);
+  assert.deepEqual(validate('flow', { ...web, checks: { duo: { quietSteps: [{ gotoo: '/' }] } } }), ['/checks/duo/quietSteps/0 unknown step "gotoo"; did you mean "goto"?']);
+  const [foo, ...others] = validate('flow', { ...web, steps: [{ goto: '/', foo: 1 }] });
+  assert.match(foo, /^\/steps\/0 unknown step key "foo"; beside what it does, a step can have .*expect/);
+  assert.doesNotMatch(foo, /goto/);
+  assert.deepEqual(others, []);
   assert.deepEqual(validate('flow', { name: 'cli', surface: 'agent-cli', steps: [{ runn: ['x'] }] }), ['/steps/0 unknown step "runn"; did you mean "run"?']);
   assert.match(validate('flow', { ...web, steps: [{ navigate: '/' }] }).join('\n'), /^\/steps\/0 unknown step "navigate"; a step is one of goto, act, /);
 });
