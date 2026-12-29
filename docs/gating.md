@@ -26,7 +26,7 @@ Deterministic DOM checks (`axe`, `overflow`, `contrast`, `targetSize`, `keyboard
 
 ### 3. One job is the gate
 
-Run the shards with the gated checks, then merge them in one job, the gate, with the same `fail-on`. Its report still lists every finding, advisory ones included, and its merge also fails when a gated cell is missing, so a cancelled shard can't turn into a silent pass.
+Run the shards with the gated checks, then merge them in one job, the gate, with the same `fail-on`. Its report still lists every finding, advisory ones included, and its merge also fails when a gated cell is missing, so a cancelled shard can't turn into a silent pass. Where the example says `<release tag>`, put the [latest release](https://github.com/ourostack/flow-review/releases/latest)'s tag.
 
 ```yaml
 env:
