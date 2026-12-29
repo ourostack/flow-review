@@ -33,6 +33,14 @@ test('a start command that fails says why on the line that says it failed', asyn
   }
 });
 
+test('schema: a mistyped step key is one line that names the key meant', () => {
+  assert.deepEqual(validate('flow', { ...web, steps: [{ gotoo: '/' }] }), ['/steps/0 unknown step "gotoo"; did you mean "goto"?']);
+  assert.deepEqual(validate('flow', { ...web, steps: [{ goto: '/', expct: { visible: 'x' } }] }), ['/steps/0 unknown step key "expct"; did you mean "expect"?']);
+  assert.deepEqual(validate('flow', { ...web, steps: [{ act: { role: 'button', name: 'Talk', verb: 'hold', key: 'Space', during: [{ captur: { moment: 'x' } }] } }] }), ['/steps/0/act/during/0 unknown step "captur"; did you mean "capture"?']);
+  assert.deepEqual(validate('flow', { name: 'cli', surface: 'agent-cli', steps: [{ runn: ['x'] }] }), ['/steps/0 unknown step "runn"; did you mean "run"?']);
+  assert.match(validate('flow', { ...web, steps: [{ navigate: '/' }] }).join('\n'), /^\/steps\/0 unknown step "navigate"; a step is one of goto, act, /);
+});
+
 test('schema: rubric answers', () => {
   assert.deepEqual(validate('rubric', { judge: 'ive', verdict: 'not yet', moments: [{ step: 'open', cell: { viewport: '390x844', theme: 'dark', reducedMotion: true }, crop: 'moments/a.webp', observation: 'The title wraps under the badge.', fix: 'Let the badge sit on its own line.' }] }), []);
   assert.ok(validate('rubric', { judge: 'ive', verdict: 'maybe', moments: [] }).length > 0);
