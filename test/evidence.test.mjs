@@ -48,7 +48,7 @@ async function boxed(page, rel) {
 const refOf = (page, selector) => page.evaluate((s) => window.__fr.ref(document.querySelector(s)), selector);
 const near = (a, b, what) => { for (const k of Object.keys(b)) assert.ok(Math.abs(a[k] - b[k]) <= 1, `${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
 
-// The page's own popover and backdrop styles, and a transform that would move a box fixed inside the dialog.
+// The page's own popover styles, and a transform that would move a box fixed inside the dialog.
 const LAYERED = `<style>
   [popover] { opacity: 0.2; transform: translateX(40px); padding: 30px; }
   dialog { position: fixed; left: 100px; top: 80px; margin: 0; width: 300px; height: 400px; box-sizing: border-box; padding: 20px; border: 1px solid #333; overflow: hidden; transform: translateX(10px); }
@@ -78,6 +78,39 @@ for (const [layer, open, selector, box] of [
     await page.context().close();
   });
 }
+
+test('an empty area far down a dialog that scrolls is brought into view and boxed', async () => {
+  const page = await pageWith(`<dialog style="width:300px;height:400px;padding:0;border:0;overflow:auto"><div id="tall" style="height:1600px">Books</div></dialog>`);
+  await page.evaluate(() => document.querySelector('dialog').showModal());
+  const ref = await refOf(page, '#tall');
+  const small = await boxed(page, await crop(page, await launch(), out, { ref, offset: { x: 20, y: 1200, w: 200, h: 100 } }));
+  near(small.red, { w: 206, h: 106 }, 'the area, whole');
+  near(small, { w: 332, h: 432 }, 'the whole dialog');
+  // An area taller than the dialog: what the dialog shows of it.
+  const big = await boxed(page, await crop(page, await launch(), out, { ref, offset: { x: 20, y: 800, w: 200, h: 780 } }));
+  near(big.red, { w: 206, h: 406 }, 'as much as the dialog shows');
+  await page.context().close();
+});
+
+test('the page\'s own backdrop style leaves the dialog in the picture as it is on screen', async () => {
+  const page = await pageWith(`<style>::backdrop { background: #000 !important; }</style><dialog style="width:300px;height:200px;padding:0;border:0;background:#fff"><p id="p" style="margin:80px 100px;width:60px">Books</p></dialog>`);
+  await page.evaluate(() => document.querySelector('dialog').showModal());
+  const rel = await crop(page, await launch(), out, { ref: await refOf(page, '#p') });
+  const src = `data:image/png;base64,${fs.readFileSync(path.join(out, rel)).toString('base64')}`;
+  const [inside, outside] = await page.evaluate(async (s) => {
+    const i = new Image();
+    i.src = s;
+    await i.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: i.naturalWidth, height: i.naturalHeight });
+    const g = c.getContext('2d');
+    g.drawImage(i, 0, 0);
+    return [[30, 30], [5, 5]].map(([x, y]) => [...g.getImageData(x, y, 1, 1).data.slice(0, 3)]);
+  }, src);
+  assert.deepEqual(inside, [255, 255, 255], 'the dialog is white');
+  assert.deepEqual(outside, [0, 0, 0], 'its own backdrop is still there');
+  assert.equal(await page.evaluate(() => document.adoptedStyleSheets.length), 0, 'nothing is left on the page');
+  await page.context().close();
+});
 
 test('a fault on the page itself is boxed as closely as before', async () => {
   const page = await pageWith(LAYERED);

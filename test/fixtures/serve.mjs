@@ -17,6 +17,13 @@ http.createServer((req, res) => {
     req.on('close', () => clearInterval(tick));
     return;
   }
+  // An answer that begins at once and ends 8 s later.
+  if (p === '/slow-body') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.write('{');
+    setTimeout(() => res.end('}'), 8000);
+    return;
+  }
   const file = path.join(path.resolve(dir), p === '/' ? 'index.html' : p);
   if (!file.startsWith(path.resolve(dir)) || !fs.existsSync(file)) { res.statusCode = 404; return res.end('not found'); }
   res.setHeader('content-type', types[path.extname(file)] ?? 'application/octet-stream');

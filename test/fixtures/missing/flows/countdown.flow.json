@@ -1,0 +1,39 @@
+{
+  "schema": "flow-review/0",
+  "name": "Missing fixture: a countdown",
+  "surface": "web",
+  "app": {
+    "start": "node test/fixtures/serve.mjs 5330 test/fixtures/missing",
+    "url": "http://127.0.0.1:5330/"
+  },
+  "matrix": {
+    "viewports": [
+      "800x600"
+    ],
+    "themes": [
+      "light"
+    ],
+    "reducedMotion": [
+      true
+    ]
+  },
+  "steps": [
+    {
+      "id": "open",
+      "goto": "/countdown.html"
+    },
+    {
+      "id": "press",
+      "act": {
+        "role": "button",
+        "name": "Offer a book",
+        "verb": "click"
+      }
+    }
+  ],
+  "checks": {
+    "only": [
+      "overflow"
+    ]
+  }
+}
