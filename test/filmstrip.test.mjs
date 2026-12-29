@@ -624,11 +624,83 @@ test('a slow geometry sample does not make the sampler skip the frames after it'
   }
 });
 
-test('the sampler skips no frame in which the page changed', { timeout: 20_000 }, async () => {
+/**
+ * Says what a test was waiting for if it runs out of time (#614): the step it was on, the calls to its page still
+ * unanswered, and how long the slowest others took. Node's own message says only that it timed out.
+ */
+function sayWhatItWaitedFor(t) {
+  const startedAt = performance.now();
+  const since = (at) => `${Math.round(performance.now() - at)} ms`;
+  const steps = [];
+  const calls = [];
+  t.signal.addEventListener('abort', () => {
+    const waiting = calls.filter((call) => call.ms === undefined).map((call) => `${call.name}, asked ${since(call.at)} ago`);
+    const slowest = calls.filter((call) => call.ms !== undefined).sort((a, b) => b.ms - a.ms).slice(0, 5).map((call) => `${call.name} ${call.ms} ms`);
+    console.error([`"${t.name}" ran out of time after ${since(startedAt)}, load average ${os.loadavg()[0].toFixed(1)} on ${os.availableParallelism()} cores`,
+      `steps: ${steps.join(', ')}`, `unanswered: ${waiting.join('; ') || 'none'}`, `slowest answered: ${slowest.join('; ') || 'none'}`].join('\n  '));
+  });
+  return {
+    step: (name) => steps.push(`${name} at ${since(startedAt)}`),
+    watch: (page) => {
+      for (const method of ['evaluate', 'screenshot']) {
+        const original = page[method].bind(page);
+        page[method] = async (...args) => {
+          const call = { name: typeof args[1] === 'string' ? `${method} ${args[1]}` : method, at: performance.now() };
+          calls.push(call);
+          try { return await original(...args); } finally { call.ms = Math.round(performance.now() - call.at); }
+        };
+      }
+    },
+  };
+}
+
+test('what the sampler took leaves the page as one string, not copied value by value', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
     const page = await browser.newPage();
+    // Playwright copies an answer on the page's main thread, one value at a time. For the samples between two screencast
+    // pictures that held the page for over 104 ms on a busy machine, and a flicker that long went unsampled (#614).
+    await page.setContent('<main><p id="moving">Moving</p><p>Second</p></main>');
+    await page.evaluate(() => {
+      let drawn = 0;
+      const draw = () => { document.querySelector('#moving').style.marginLeft = `${++drawn}px`; requestAnimationFrame(draw); };
+      requestAnimationFrame(draw);
+    });
+    const evaluate = page.evaluate.bind(page);
+    let sent;
+    page.evaluate = async (fn, arg) => { sent = await evaluate(fn, arg); return sent; };
+    const values = (value) => (value && typeof value === 'object' ? Object.values(value).reduce((n, v) => n + values(v), 1) : 1);
+    const sampled = () => evaluate(() => new Promise((resolve) => {
+      const look = () => (window.__flowReviewFilmstripFrames.frames.length > 5 ? resolve() : requestAnimationFrame(look));
+      look();
+    }));
+    const moved = (samples) => new Set(samples.map(({ geometry }) => geometry.elements.find((e) => e.text === 'Moving').rect.x)).size;
+    for (const [take, samplesOf] of [['drain', (taken) => taken], ['nextChanged', (taken) => taken.samples], ['stopChanged', (taken) => taken.samples]]) {
+      await observe(page, 'start');
+      await sampled();
+      const samples = samplesOf(await observe(page, take));
+      assert.ok(moved(samples) > 5, `${take} brings every position the page drew: ${moved(samples)}`);
+      assert.ok(values(sent) <= 2, `${take} sent ${values(sent)} separate values for ${samples.length} samples`);
+    }
+    // A library that gives arrays a toJSON of their own (Prototype did) changes what JSON writes, not what is read.
+    await evaluate(() => { Array.prototype.toJSON = function () { return `[${this.length}]`; }; });
+    const { geometry } = await observe(page);
+    assert.deepEqual(geometry.elements.map((e) => e.text), ['Moving Second', 'Moving', 'Second']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the sampler skips no frame in which the page changed', { timeout: 20_000 }, async (t) => {
+  const at = sayWhatItWaitedFor(t);
+  at.step('launching the browser');
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    at.step('opening the page');
+    const page = await browser.newPage();
+    at.watch(page);
     // Every sample reads #slow's text, which takes 8 ms: long enough that the sampler would skip the next frame to spare
     // the main thread, short enough that the next frame comes inside the skip. The page moves #pill 1 px on every frame
     // and notes each position, so each position is on screen for one frame, as a one-frame defect is (#601).
@@ -643,11 +715,13 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
       requestAnimationFrame(draw);
     });
     page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+    at.step('capturing');
     const { record } = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'changing-frames',
       action: () => new Promise((resolve) => setTimeout(resolve, 600)),
       intervalMs: 100, observationMs: 100, maxWindowMs: 3000,
     });
+    at.step('captured');
     const sampled = new Set(record.geometrySamples.map((s) => s.geometry.elements.find((e) => e.selector?.includes('pill') || e.kind === 'control')?.rect.x));
     const drawn = await page.evaluate(() => window.__drawn);
     const first = Math.min(...[...sampled].filter(Number.isFinite));
@@ -656,6 +730,7 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
     assert.ok(last - first > 10, `positions ${first}-${last} sampled`);
     assert.deepEqual(missed, [], `positions the page drew for one frame that no sample saw, of ${first}-${last}`);
   } finally {
+    at.step('closing the browser');
     await browser.close();
   }
 });
