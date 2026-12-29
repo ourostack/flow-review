@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Frozen</title></head>
+<body>
+<main>
+<h1>Books</h1>
+<button>Freeze</button>
+<script>
+// A synchronous request for a stream that never ends holds the page's only thread for good.
+document.querySelector('button').onclick = () => setTimeout(() => { const x = new XMLHttpRequest(); x.open('GET', '/events', false); x.send(); }, 2500);
+</script>
+</main>
+</body></html>
