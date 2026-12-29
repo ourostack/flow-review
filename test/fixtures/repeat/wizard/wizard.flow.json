@@ -1,0 +1,82 @@
+{
+  "schema": "flow-review/0",
+  "name": "Repeat fixture: wizard",
+  "surface": "web",
+  "app": {
+    "start": "node test/fixtures/serve.mjs 5309 test/fixtures/repeat",
+    "url": "http://127.0.0.1:5309/"
+  },
+  "matrix": {
+    "viewports": [
+      "1280x800"
+    ],
+    "themes": [
+      "light"
+    ],
+    "reducedMotion": [
+      true
+    ]
+  },
+  "steps": [
+    {
+      "id": "open",
+      "goto": "/wizard.html"
+    },
+    {
+      "capture": {
+        "moment": "one"
+      }
+    },
+    {
+      "capture": {
+        "moment": "still"
+      }
+    },
+    {
+      "act": {
+        "role": "button",
+        "name": "Next",
+        "verb": "click"
+      }
+    },
+    {
+      "capture": {
+        "moment": "two"
+      }
+    },
+    {
+      "act": {
+        "role": "button",
+        "name": "Fill",
+        "verb": "click"
+      }
+    },
+    {
+      "capture": {
+        "moment": "thirteen"
+      }
+    },
+    {
+      "capture": {
+        "moment": "same"
+      }
+    },
+    {
+      "act": {
+        "role": "button",
+        "name": "Swap",
+        "verb": "click"
+      }
+    },
+    {
+      "capture": {
+        "moment": "others"
+      }
+    }
+  ],
+  "checks": {
+    "only": [
+      "axe"
+    ]
+  }
+}

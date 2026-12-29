@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Wizard fixture</title></head>
+<body style="background: #fff; color: #111; font: 16px/1.5 sans-serif">
+<main><h1>Join</h1><p id="field"><input type="email"></p><button id="next">Next</button>
+<p id="many"></p><button id="fill">Fill</button> <button id="swap">Swap</button></main>
+<script>
+  const fill = (type) => { document.getElementById('many').innerHTML = `<input type="${type}">`.repeat(13); };
+  document.getElementById('fill').onclick = () => { document.getElementById('field').remove(); fill('email'); };
+  document.getElementById('swap').onclick = () => fill('tel');
+  document.getElementById('next').onclick = () => { document.getElementById('field').innerHTML = '<input type="email">'; };
+</script>
+</body>
+</html>

@@ -6,7 +6,8 @@ import { validate } from '../lib/schema.mjs';
 import { partition, exactlyOnce, unitsOf, parseShard, DEFAULT_MS } from '../lib/matrix.mjs';
 import { expectFindings, runCommand, sendRequest, fieldOk } from '../lib/agent.mjs';
 import { routeMatches, resolveUrl } from '../lib/web.mjs';
-import { exitCodeFor } from '../lib/report.mjs';
+import { buildReport, exitCodeFor, markdown } from '../lib/report.mjs';
+import { startApp, stopApps } from '../lib/app.mjs';
 
 const web = { name: 'web', surface: 'web', app: { url: 'http://127.0.0.1:1/' }, matrix: { viewports: ['390x844', '1440x900'], themes: ['light', 'dark'], reducedMotion: [true] }, steps: [{ goto: '/' }, { act: { role: 'button', name: 'Open', verb: 'click' } }, { capture: { moment: 'open' } }, { tabTraverse: true }], checks: { thresholds: { deadSpace: 0.3 }, designSystem: { marker: '[data-ouro]' } }, rubric: ['craft'] };
 
@@ -19,6 +20,45 @@ test('schema: a valid flow passes; mistakes name their field', () => {
   assert.match(validate('flow', { ...web, checks: { thresholds: { deadSpace: 2 } } }).join(), /deadSpace/);
   assert.match(validate('flow', { ...web, bogus: 1 }).join(), /bogus/);
   assert.ok(validate('flow', { ...web, steps: [{ goto: '/', capture: { moment: 'x' } }] }).length > 0, 'one verb per step');
+});
+
+// The finding holds the first lines of this message only, so the reason has to be on the first.
+test('a start command that fails says why on the line that says it failed', async () => {
+  const app = (start) => startApp({ start, url: 'http://127.0.0.1:1/' }, import.meta.dirname, 'k');
+  try {
+    await assert.rejects(app('node srver.mjs'), /^Error: the app exited \(1\) before http:\/\/127\.0\.0\.1:1\/ answered: Error: Cannot find module .*srver\.mjs'$/);
+    await assert.rejects(app('node -e "console.error(\'port taken\'); process.exit(3)"'), /answered: port taken$/);
+    const says = (...lines) => app(`node -e "process.stderr.write(Buffer.from('${Buffer.from(lines.join('\n')).toString('base64')}', 'base64')); process.exitCode = 1"`);
+    await assert.rejects(says('/app/server.js:3', 'const port = ;', '             ^', '', "SyntaxError: Unexpected token ';'", '    at wrapSafe (node:internal/modules/cjs/loader:1692:18)', '', 'Node.js v24.1.0'), /answered: SyntaxError: Unexpected token ';' \(\/app\/server\.js:3\)$/);
+    await assert.rejects(says('panic: DATABASE_URL is not set', '', 'goroutine 1 [running]:', 'main.main()', '\t/app/main.go:9 +0x1d', 'exit status 2'), /answered: panic: DATABASE_URL is not set \(\/app\/main\.go:9\)$/);
+    await assert.rejects(says('Exception in thread "main" java.lang.IllegalStateException: DATABASE_URL is not set', '\tat com.app.Main.start(Main.java:12)', '\tat com.app.Main.main(Main.java:5)'), /IllegalStateException: DATABASE_URL is not set \(Main\.java:12\)$/);
+    await assert.rejects(says('Error: optional cache not configured, continuing', '/app/server.js:9', "  throw new Error('DATABASE_URL is not set');", '  ^', '', 'Error: DATABASE_URL is not set', '    at Object.<anonymous> (/app/server.js:9:9)'), /answered: Error: DATABASE_URL is not set \(\/app\/server\.js:9\)$/);
+    await assert.rejects(says('node:events:497', '      throw er;', '      ^', '', 'Error: connect ECONNREFUSED 10.0.0.5:3306', '    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16) {', "  code: 'ECONNREFUSED',", '  fatal: true', '}'), /answered: Error: connect ECONNREFUSED 10\.0\.0\.5:3306$/);
+    await assert.rejects(says("thread 'main' (4242) panicked at src/main.rs:2:5:", 'DATABASE_URL is not set', 'note: run with `RUST_BACKTRACE=1`'), /panicked at src\/main\.rs:2:5: DATABASE_URL is not set$/);
+    await assert.rejects(says('> a@1.0.0 start', '> vitee', '', 'sh: vitee: command not found', 'npm error Lifecycle script `start` failed with error:', 'npm error code 127'), /answered: sh: vitee: command not found$/);
+    await assert.rejects(says('npm error Missing script: "strt"', 'npm error', 'npm error To see a list of scripts, run:'), /answered: npm error Missing script: "strt"$/);
+    await assert.rejects(says('Traceback (most recent call last):', '  File "/app/main.py", line 1, in <module>', '    import flsk', "ModuleNotFoundError: No module named 'flsk'"), /answered: ModuleNotFoundError: No module named 'flsk' \(\/app\/main\.py:1\)$/);
+    await assert.rejects(app(`node -e "console.error('npm error code ELIFECYCLE\\nError: no database'); process.exit(1)"`), /answered: Error: no database$/);
+  } finally {
+    await stopApps();
+  }
+});
+
+test('schema: a mistyped step key is one line that names the key meant', () => {
+  assert.deepEqual(validate('flow', { ...web, steps: [{ gotoo: '/' }] }), ['/steps/0 unknown step "gotoo"; did you mean "goto"?']);
+  assert.deepEqual(validate('flow', { ...web, steps: [{ goto: '/', expct: { visible: 'x' } }] }), ['/steps/0 unknown step key "expct"; did you mean "expect"?']);
+  assert.deepEqual(validate('flow', { ...web, steps: [{ act: { role: 'button', name: 'Talk', verb: 'hold', key: 'Space', during: [{ captur: { moment: 'x' } }] } }] }), ['/steps/0/act/during/0 unknown step "captur"; did you mean "capture"?']);
+  const both = validate('flow', { ...web, steps: [{ act: { role: 'button', name: 'Talk', verb: 'smash', during: [{ captur: { moment: 'x' } }] } }] }).join('\n');
+  assert.match(both, /unknown step "captur"/);
+  assert.match(both, /\/steps\/0\/act\/verb must be equal to one of/, 'a real error beside the typo is still said');
+  for (const theme of ['light', 'dark']) assert.deepEqual(validate('flow', { ...web, themeSteps: { [theme]: [{ gotoo: '/' }] } }), [`/themeSteps/${theme}/0 unknown step "gotoo"; did you mean "goto"?`]);
+  assert.deepEqual(validate('flow', { ...web, checks: { duo: { quietSteps: [{ gotoo: '/' }] } } }), ['/checks/duo/quietSteps/0 unknown step "gotoo"; did you mean "goto"?']);
+  const [foo, ...others] = validate('flow', { ...web, steps: [{ goto: '/', foo: 1 }] });
+  assert.match(foo, /^\/steps\/0 unknown step key "foo"; beside what it does, a step can have .*expect/);
+  assert.doesNotMatch(foo, /goto/);
+  assert.deepEqual(others, []);
+  assert.deepEqual(validate('flow', { name: 'cli', surface: 'agent-cli', steps: [{ runn: ['x'] }] }), ['/steps/0 unknown step "runn"; did you mean "run"?']);
+  assert.match(validate('flow', { ...web, steps: [{ navigate: '/' }] }).join('\n'), /^\/steps\/0 unknown step "navigate"; a step is one of goto, act, /);
 });
 
 test('schema: rubric answers', () => {
@@ -97,6 +137,13 @@ test('routes and URLs', () => {
   assert.equal(resolveUrl('http://h:1/base/', '/?fixture=empty'), 'http://h:1/base/?fixture=empty');
   assert.equal(resolveUrl('http://h:1/', '/x'), 'http://h:1/x');
   assert.equal(resolveUrl('http://h:1/app', 'x'), 'http://h:1/app/x');
+});
+
+test('markdown: a backslash in a finding\'s label is printed, not read as an escape', () => {
+  const finding = { check: 'axe', flow: 'a', step: 'end', cell: {}, label: 'C:\\|x', pass: false };
+  const report = buildReport({ units: [], findings: [finding], startedAt: 0, finishedAt: 1 });
+  const md = markdown(report, [finding]);
+  assert.match(md, /C:\\\\\\\|x/);
 });
 
 test('--fail-on', () => {

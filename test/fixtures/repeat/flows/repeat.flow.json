@@ -1,0 +1,13 @@
+{
+  "schema": "flow-review/0",
+  "name": "Repeat fixture",
+  "surface": "web",
+  "app": { "start": "node test/fixtures/serve.mjs 5309 test/fixtures/repeat", "url": "http://127.0.0.1:5309/" },
+  "matrix": { "viewports": ["390x844", "1280x800"], "themes": ["light"], "reducedMotion": [true] },
+  "steps": [
+    { "id": "open", "goto": "/" },
+    { "capture": { "moment": "list" } },
+    { "waitFor": { "text": "Notes" } }
+  ],
+  "checks": { "only": ["contrast"] }
+}

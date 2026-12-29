@@ -26,7 +26,7 @@ Deterministic DOM checks (`axe`, `overflow`, `contrast`, `targetSize`, `keyboard
 
 ### 3. One job is the gate
 
-Run the shards with the gated checks, then merge them in one job, the gate, with the same `fail-on`. Its report still lists every finding, advisory ones included, and its merge also fails when a gated cell is missing, so a cancelled shard can't turn into a silent pass.
+Run the shards with the gated checks, then merge them in one job, the gate, with the same `fail-on`. Its report still lists every finding, advisory ones included, and its merge also fails when a gated cell is missing, so a cancelled shard can't turn into a silent pass. Where the example says `<release tag>`, put the [latest release](https://github.com/ourostack/flow-review/releases/latest)'s tag.
 
 ```yaml
 env:
@@ -38,7 +38,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { shard: [1/3, 2/3, 3/3] } }
     steps:
       - uses: actions/checkout@v4
-      - uses: ourostack/flow-review@v0.3.2
+      - uses: ourostack/flow-review@<release tag>
         with: { flows: "${{ env.FLOWS }}", shard: "${{ matrix.shard }}", fail-on: "${{ env.FAIL_ON }}" }
   gate:
     name: flow-review gate
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: "flow-review-*-of-3", path: shards }
-      - uses: ourostack/flow-review@v0.3.2
+      - uses: ourostack/flow-review@<release tag>
         with: { command: merge, reports: "shards/*", flows: "${{ env.FLOWS }}", fail-on: "${{ env.FAIL_ON }}" }
 ```
 

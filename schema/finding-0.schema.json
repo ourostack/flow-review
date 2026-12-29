@@ -8,6 +8,7 @@
   "properties": {
     "flow": { "type": "string" },
     "step": { "type": "string" },
+    "seenAt": { "type": "array", "items": { "type": "string" }, "description": "Every capture this one fault was found at, the first (step) included; absent when it was found once. It counts as one failure." },
     "surface": { "enum": ["web", "cdp", "agent-cli", "agent-http"] },
     "cell": {
       "anyOf": [

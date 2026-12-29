@@ -40,3 +40,9 @@ export default defineFlow({ name, surface: "agent-cli", app: { cli: ["node"] }, 
     fs.rmSync(product, { recursive: true, force: true });
   }
 });
+
+test('packing the package, as installing it from git does, warns about nothing', () => {
+  const r = spawnSync('npm', ['pack', '--dry-run', '--ignore-scripts'], { cwd: root, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /npm warn/);
+});

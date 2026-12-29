@@ -44,8 +44,9 @@ test("an animation a click starts moves on the next frame, whichever process the
           await page.goto(url);
           await page.eval(`document.querySelector("button").click()`);
           const at = [];
-          await page.record(5, async () => at.push(Math.round(await page.eval("moving.currentTime"))));
-          assert.deepEqual(at, [0, 17, 33, 50, 67], url);
+          await page.record(5, async () => at.push(await page.eval("moving.currentTime")));
+          // Within 1 ms of the frames: the start can fall a fraction of a millisecond before the first of them.
+          assert.ok(at.every((t, i) => Math.abs(t - (i * 1000) / 60) < 1), `${url}: ${at} ms, not 16.7 ms a frame from 0`);
         }
       } finally {
         await page.close();

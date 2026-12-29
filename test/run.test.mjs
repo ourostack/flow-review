@@ -21,6 +21,7 @@ test('run, shard, merge and judge', { timeout: 240_000 }, async (t) => {
   await t.test('run writes a valid report, findings, evidence, moments and judge packets', () => {
     const r = cli('run', FLOWS, '--out', full);
     assert.equal(r.status, 1, `fails on planted defects:\n${r.stderr}`);
+    assert.ok(r.stderr.trimEnd().endsWith(`-> ${full}/summary.md`), `the last line names the file a person reads:\n${r.stderr}`);
     const { report, findings } = read(full);
     assert.deepEqual(validate('report', report), []);
     for (const f of findings) assert.deepEqual(validate('finding', f), [], JSON.stringify(f));
@@ -140,6 +141,51 @@ test('the duo in a flow: the working path, celebrations and quiet mode', { timeo
   assert.ok(bad.some((f) => f.check === 'quietMode' && /still shown/.test(f.label)));
   assert.ok(bad.some((f) => f.check === 'quietMode' && /fetched duo\.png/.test(f.measured)));
   assert.ok(findings.some((f) => f.flow === 'Duo fixture: clean' && f.check === 'quietMode' && f.pass && /nothing shown, nothing fetched/.test(f.measured)));
+  fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('one fault there at two captures is one finding that names both', { timeout: 120_000 }, () => {
+  const out = path.join(scratch, 'repeat');
+  const r = cli('run', 'test/fixtures/repeat/flows/*.flow.json', '--out', out);
+  assert.equal(r.status, 1, r.stderr);
+  const { report, findings } = read(out);
+  for (const f of findings) assert.deepEqual(validate('finding', f), [], JSON.stringify(f));
+  const bad = findings.filter((f) => !f.pass);
+  // Once per cell (each size is its own unit), not once per capture.
+  assert.deepEqual(bad.map((f) => [f.cell.viewport, f.step, f.seenAt]).sort(), [['1280x800', 'list', ['list', 'end']], ['390x844', 'list', ['list', 'end']]], JSON.stringify(bad));
+  assert.equal(report.summary.failures, 2);
+  assert.match(fs.readFileSync(path.join(out, 'summary.md'), 'utf8'), /list, end/);
+  fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('past the cap, repeats are still one fault each, other faults are still said, and a late crop is still taken', { timeout: 120_000 }, () => {
+  const out = path.join(scratch, 'repeat-many');
+  const r = cli('run', 'test/fixtures/repeat/many/*.flow.json', '--out', out);
+  assert.equal(r.status, 1, r.stderr);
+  const { report, findings } = read(out);
+  const bad = findings.filter((f) => !f.pass);
+  // 27 faint lines, then 27 others: 25 of each are said one by one and 2 are counted, until a capture has room to name
+  // the first set's two; none is counted twice.
+  assert.equal(report.summary.failures, 54, JSON.stringify(bad));
+  const rest = bad.filter((f) => f.more);
+  assert.deepEqual(rest.map((f) => [f.more, f.seenAt?.length ?? 1]), [[2, 1]], JSON.stringify(rest));
+  const late = bad.filter((f) => /^p:nth-child\(2[67]\)$/.test(f.selector) && f.step === 'all');
+  assert.deepEqual(late.map((f) => f.seenAt), [['all', 'fewer'], ['all', 'fewer']], JSON.stringify(late));
+  for (const f of findings) assert.deepEqual(validate('finding', f), [], JSON.stringify(f));
+  assert.ok(bad.find((f) => f.step === 'all' && f.selector === 'p:nth-child(4)').evidence, 'the fourth had no crop until the first three were gone');
+  fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('two fields that say nothing are two faults, though each is where the other was', { timeout: 120_000 }, () => {
+  const out = path.join(scratch, 'repeat-wizard');
+  const r = cli('run', 'test/fixtures/repeat/wizard/*.flow.json', '--out', out);
+  assert.equal(r.status, 1, r.stderr);
+  const bad = read(out).findings.filter((f) => !f.pass && f.check === 'axe');
+  const at = (list) => list.map((f) => f.seenAt ?? [f.step]);
+  assert.deepEqual(at(bad.slice(0, 2)), [['one', 'still'], ['two']], JSON.stringify(bad));
+  // axe names ten of thirteen and counts the rest: once for the same three, again for three others.
+  assert.deepEqual(at(bad.filter((f) => /more/.test(f.measured))), [['thirteen', 'same'], ['others']], JSON.stringify(bad));
+  assert.equal(bad.length, 2 + 11 + 11);
   fs.rmSync(out, { recursive: true, force: true });
 });
 

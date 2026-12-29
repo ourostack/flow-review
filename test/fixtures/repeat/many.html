@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Many repeats fixture</title></head>
+<body style="background: #fff; color: #111; font: 16px/1.5 sans-serif">
+<main><h1>Notes</h1><button id="hide">Hide three</button> <button id="swap">Swap all</button><div id="lines"></div></main>
+<script>
+  const lines = document.getElementById('lines');
+  const fill = (word) => { lines.innerHTML = Array.from({ length: 27 }, (_, i) => `<p style="color: #ccc; margin: 0">${word} line ${i + 1}</p>`).join(''); };
+  fill('Faint');
+  document.getElementById('hide').onclick = () => { for (const p of [...lines.children].slice(0, 3)) p.style.display = 'none'; };
+  document.getElementById('swap').onclick = () => fill('Other');
+</script>
+</body>
+</html>
