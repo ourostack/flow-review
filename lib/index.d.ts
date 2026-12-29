@@ -267,6 +267,8 @@ export interface Timeouts {
 export interface Finding {
   flow?: string;
   step?: string;
+  /** Every capture this one fault was found at, the first (step) included; absent when it was found once. */
+  seenAt?: string[];
   surface?: Flow["surface"];
   cell?: { viewport: string; theme: "light" | "dark"; reducedMotion: boolean; engine?: Engine } | null;
   check: CheckName;

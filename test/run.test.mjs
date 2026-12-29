@@ -144,6 +144,20 @@ test('the duo in a flow: the working path, celebrations and quiet mode', { timeo
   fs.rmSync(out, { recursive: true, force: true });
 });
 
+test('one fault there at two captures is one finding that names both', { timeout: 120_000 }, () => {
+  const out = path.join(scratch, 'repeat');
+  const r = cli('run', 'test/fixtures/repeat/flows/*.flow.json', '--out', out);
+  assert.equal(r.status, 1, r.stderr);
+  const { report, findings } = read(out);
+  for (const f of findings) assert.deepEqual(validate('finding', f), [], JSON.stringify(f));
+  const bad = findings.filter((f) => !f.pass);
+  // Once per cell (each size is its own unit), not once per capture.
+  assert.deepEqual(bad.map((f) => [f.cell.viewport, f.step, f.seenAt]).sort(), [['1280x800', 'list', ['list', 'end']], ['390x844', 'list', ['list', 'end']]], JSON.stringify(bad));
+  assert.equal(report.summary.failures, 2);
+  assert.match(fs.readFileSync(path.join(out, 'summary.md'), 'utf8'), /list, end/);
+  fs.rmSync(out, { recursive: true, force: true });
+});
+
 test('a strict-CSP page: the engine\'s own styles break no rule, and the page\'s own inline style still fails', { timeout: 120_000 }, () => {
   const out = path.join(scratch, 'csp');
   const r = cli('run', 'test/fixtures/csp/flows/*.flow.json', '--out', out, '--fail-on', 'none');
