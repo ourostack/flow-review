@@ -21,7 +21,8 @@ const browser = await launchBrowser(chromium, {
   headless: true,
   args: [
   '--remote-debugging-address=127.0.0.1',
-  '--remote-debugging-port=5310',
+  '--remote-debugging-port=0',
+  '--enable-automation',
   ],
 });
 
@@ -32,18 +33,19 @@ const stop = async () => {
 process.once('SIGTERM', () => { void stop(); });
 process.once('SIGINT', () => { void stop(); });
 
-const deadline = Date.now() + 15_000;
-let endpointReady = false;
-while (Date.now() < deadline) {
-  try {
-    const response = await fetch('http://127.0.0.1:5310/json/version', { signal: AbortSignal.timeout(300) });
-    endpointReady = response.ok;
-    if (endpointReady) break;
-  } catch {}
-  await new Promise((resolve) => setTimeout(resolve, 50));
+let port;
+try {
+  const session = await browser.newBrowserCDPSession();
+  const command = await session.send('Browser.getBrowserCommandLine');
+  await session.detach();
+  const profile = command.arguments.find((arg) => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length);
+  if (!profile) throw new Error('Chrome did not report its profile directory');
+  port = Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Chrome reported an invalid debugging port');
+} catch (error) {
+  throw new Error(`test Chrome CDP endpoint discovery failed: ${error.message}`);
 }
-if (!endpointReady) throw new Error('test Chrome did not expose CDP');
-process.stdout.write(`${JSON.stringify({ cdp: 'http://127.0.0.1:5310' })}\n`);
+process.stdout.write(`${JSON.stringify({ cdp: `http://127.0.0.1:${port}` })}\n`);
 
 await new Promise((resolve) => setTimeout(resolve, 700));
 const context = await browser.newContext();
