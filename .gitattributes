@@ -1,0 +1,3 @@
+# GitHub's archives, which a workflow using the action downloads, leave .npmrc out: the action's own `npm ci` then keeps
+# to the registry that workflow set, such as a company mirror.
+.npmrc export-ignore
