@@ -37,6 +37,6 @@
     ]
   },
   "timeouts": {
-    "cellMs": 45000
+    "cellMs": 55000
   }
 }

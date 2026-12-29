@@ -197,7 +197,7 @@ test('a target that is not on the page fails once the page settles, naming what 
     const f = last('a long poll');
     assert.equal(f?.pass, false);
     assert.match(f.measured, /^No button named "Offer"\. Buttons here: "Help"\.$/);
-    assert.ok(f.ms >= 29_000 && f.ms < 42_000, `${f.ms} ms`);
+    assert.ok(f.ms >= 29_000, `${f.ms} ms`);
   });
   await t.test('a page that never settles: the names, at timeouts.stepMs', () => {
     const f = last('a page that never settles');

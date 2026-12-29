@@ -101,6 +101,14 @@ test('only what a scroller in the dialog shows of the fault is boxed, however it
   await page.context().close();
 });
 
+test('a menu that its scroller does not cut off is boxed whole', async () => {
+  const page = await pageWith(`<dialog style="width:300px;height:400px;padding:0;border:0"><div style="height:100px;overflow:auto"><div id="menu" style="position:absolute;top:20px;left:20px;width:200px;height:200px">Books</div></div></dialog>`);
+  await page.evaluate(() => document.querySelector('dialog').showModal());
+  const pic = await boxed(page, await crop(page, await launch(), out, { ref: await refOf(page, '#menu') }));
+  near(pic.red, { w: 206, h: 206 }, 'the whole menu');
+  await page.context().close();
+});
+
 test('the page\'s own backdrop style leaves the dialog in the picture as it is on screen', async () => {
   const page = await pageWith(`<style>::backdrop { background: #000 !important; }</style><dialog style="width:300px;height:200px;padding:0;border:0;background:#fff"><p id="p" style="margin:80px 100px;width:60px">Books</p></dialog>`);
   await page.evaluate(() => document.querySelector('dialog').showModal());
