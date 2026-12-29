@@ -159,7 +159,7 @@ test('a hung cell becomes a timeout finding and the shard finishes; a hung step 
 test('a target that is not on the page fails once the page settles, naming what is there; one that comes late is found', { timeout: 180_000 }, async (t) => {
   const out = path.join(scratch, 'missing');
   fs.rmSync(out, { recursive: true, force: true });
-  const r = spawnSync(process.execPath, ['bin/flow-review.mjs', 'run', 'test/fixtures/missing/flows/*.flow.json', '--out', out, '--fail-on', 'none'], { cwd: root, encoding: 'utf8', env: { ...process.env, FLOW_REVIEW_WORKERS: '10' } });
+  const r = spawnSync(process.execPath, ['bin/flow-review.mjs', 'run', 'test/fixtures/missing/flows/*.flow.json', '--out', out, '--fail-on', 'none'], { cwd: root, encoding: 'utf8', env: { ...process.env, FLOW_REVIEW_WORKERS: '11' } });
   assert.equal(r.status, 0, r.stderr);
   const { findings } = read(out);
   const last = (flow) => findings.filter((f) => f.flow === `Missing fixture: ${flow}` && f.check === 'step').at(-1);
@@ -192,6 +192,12 @@ test('a target that is not on the page fails once the page settles, naming what 
   await t.test('a goto has the time its readyAfterGoto asks for', () => {
     const f = last('a slow goto');
     assert.deepEqual([f.step, f.pass], ['open', true], f.measured);
+  });
+  await t.test('a long poll left open doesn\'t hold the names back until the cell is stopped', () => {
+    const f = last('a long poll');
+    assert.equal(f?.pass, false);
+    assert.match(f.measured, /^No button named "Offer"\. Buttons here: "Help"\.$/);
+    assert.ok(f.ms >= 29_000 && f.ms < 42_000, `${f.ms} ms`);
   });
   await t.test('a page that never settles: the names, at timeouts.stepMs', () => {
     const f = last('a page that never settles');

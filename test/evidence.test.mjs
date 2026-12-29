@@ -92,6 +92,15 @@ test('an empty area far down a dialog that scrolls is brought into view and boxe
   await page.context().close();
 });
 
+test('only what a scroller in the dialog shows of the fault is boxed, however it scrolls', async () => {
+  const page = await pageWith(`<dialog style="width:300px;padding:0;border:0"><header style="height:60px">Title</header><div style="height:240px;overflow:auto;scroll-behavior:smooth"><div id="tall" style="height:1600px">Books</div></div><footer style="height:60px">Save</footer></dialog>`);
+  await page.evaluate(() => document.querySelector('dialog').showModal());
+  const pic = await boxed(page, await crop(page, await launch(), out, { ref: await refOf(page, '#tall'), offset: { x: 20, y: 800, w: 200, h: 780 } }));
+  near(pic.red, { w: 206, h: 246 }, 'the part of the area on screen');
+  near(pic, { w: 332, h: 392 }, 'the whole dialog');
+  await page.context().close();
+});
+
 test('the page\'s own backdrop style leaves the dialog in the picture as it is on screen', async () => {
   const page = await pageWith(`<style>::backdrop { background: #000 !important; }</style><dialog style="width:300px;height:200px;padding:0;border:0;background:#fff"><p id="p" style="margin:80px 100px;width:60px">Books</p></dialog>`);
   await page.evaluate(() => document.querySelector('dialog').showModal());

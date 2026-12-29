@@ -17,6 +17,8 @@ http.createServer((req, res) => {
     req.on('close', () => clearInterval(tick));
     return;
   }
+  // A long poll: no answer at all.
+  if (p === '/long-poll') return;
   // An answer that begins at once and ends 8 s later.
   if (p === '/slow-body') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
