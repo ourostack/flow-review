@@ -331,7 +331,7 @@ Each one also records whether it holds its Moment: `[data-moment="<kind>"]`, or 
 
 To let some checks block merges and keep the rest advisory, including without admin rights on the repository, see [Gating merges](docs/gating.md).
 
-The action (`action.yml`, `uses: ourostack/flow-review@<tag or commit>`) installs flow-review and the browsers its `engine` input names (Playwright's Chromium and WebKit, cached by Playwright version, with WebKit's system libraries on Linux, whose packages are cached too since the runners' Ubuntu mirror is sometimes slow; the runner's Microsoft Edge for `msedge`), runs, uploads `report/` as an artifact, writes the summary to the job, and fails per `fail-on`. Pin it to a release tag, or to the tag's commit:
+The action (`action.yml`, `uses: ourostack/flow-review@<tag or commit>`) installs flow-review and the browsers its `engine` input names (Playwright's Chromium and WebKit, cached by Playwright version, with WebKit's system libraries on Linux, whose packages are cached too since the runners' Ubuntu mirror is sometimes slow; the runner's Microsoft Edge for `msedge`), runs, uploads `report/` as an artifact, writes the summary to the job, and fails per `fail-on`. Pin it to a release tag, or to the tag's commit; put the [latest release](https://github.com/ourostack/flow-review/releases/latest)'s tag where the example says `<release tag>`:
 
 ```yaml
 jobs:
@@ -340,7 +340,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { shard: [1/4, 2/4, 3/4, 4/4] } }
     steps:
       - uses: actions/checkout@v4
-      - uses: ourostack/flow-review@v0.6.8
+      - uses: ourostack/flow-review@<release tag>
         with: { flows: "flows/site/*.flow.ts", shard: "${{ matrix.shard }}", engine: "chromium,webkit", fail-on: none }
   merge:
     needs: review
@@ -349,7 +349,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: "flow-review-*-of-*", path: shards }
-      - uses: ourostack/flow-review@v0.6.8
+      - uses: ourostack/flow-review@<release tag>
         with: { command: merge, reports: "shards/*", flows: "flows/site/*.flow.ts", engine: "chromium,webkit", fail-on: none }
 ```
 

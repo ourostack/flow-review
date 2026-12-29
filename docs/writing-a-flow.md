@@ -107,12 +107,12 @@ Every one of these cost a red run before we learned it.
 `report/summary.md` is the table CI shows:
 
 ```markdown
-❌ **41 failing** of 235 findings across 5 units (4 human, 1 agent) in 1.8 min. Fail on: `none`.
+❌ **37 failing** of 235 findings across 5 units (4 human, 1 agent) in 1.8 min. Fail on: `none`.
 
 | Flow | Side | Units | Min | Failing checks |
 | --- | --- | ---: | ---: | --- |
 | Fixture: agent CLI | agent | 1 | 0.0 | ❌ fields 1 |
-| Fixture: open details | human | 4 | 0.3 | ❌ targetSize 16 · deadSpace 12 · designSystem 8 · states 4 |
+| Fixture: open details | human | 4 | 0.3 | ❌ targetSize 16 · deadSpace 8 · designSystem 8 · states 4 |
 ```
 
 Each failing finding in `findings.jsonl` names its step, cell, selector, measurement and fix, and points at a small crop in `evidence/` with the problem boxed in red:

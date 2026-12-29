@@ -38,7 +38,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { shard: [1/3, 2/3, 3/3] } }
     steps:
       - uses: actions/checkout@v4
-      - uses: ourostack/flow-review@v0.3.2
+      - uses: ourostack/flow-review@<release tag>
         with: { flows: "${{ env.FLOWS }}", shard: "${{ matrix.shard }}", fail-on: "${{ env.FAIL_ON }}" }
   gate:
     name: flow-review gate
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: "flow-review-*-of-3", path: shards }
-      - uses: ourostack/flow-review@v0.3.2
+      - uses: ourostack/flow-review@<release tag>
         with: { command: merge, reports: "shards/*", flows: "${{ env.FLOWS }}", fail-on: "${{ env.FAIL_ON }}" }
 ```
 

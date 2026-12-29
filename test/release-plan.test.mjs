@@ -83,3 +83,11 @@ test('the release workflow finds the README\'s install line', () => {
   const pattern = /grep -m1 -oE '([^']+)' README\.md/.exec(read('.github/workflows/release.yml'))[1];
   assert.match(new RegExp(pattern).exec(read('README.md'))?.[0] ?? '', /^npm install .*#semver:0\.x$/);
 });
+
+test('the Action examples pin no version that the next release makes stale', () => {
+  for (const file of ['README.md', 'docs/gating.md', 'docs/writing-a-flow.md']) {
+    const text = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /ourostack\/flow-review@v\d+\.\d+/, file);
+    if (/ourostack\/flow-review@<release tag>/.test(text)) assert.match(text, /github\.com\/ourostack\/flow-review\/releases\/latest/, `${file} says where the tag is`);
+  }
+});
