@@ -37,3 +37,12 @@ test('help --json lists every declared command, its effect, and the exit codes t
   assert.ok(help.commands.every((c) => c.effect === 'private'));
   assert.deepEqual(help.exitCodes.map((e) => e.code), [0, 1, 2, 3]);
 });
+
+test('an unknown command says so in one line that points at --help, with flags or without', () => {
+  for (const args of [['rnu'], ['rnu', '--only', 'contrast']]) {
+    const out = spawnSync(process.execPath, ['bin/flow-review.mjs', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(out.status, 2, out.stderr);
+    assert.equal(out.stderr, 'unknown command rnu; run flow-review --help for the commands\n');
+    assert.equal(out.stdout, '');
+  }
+});
