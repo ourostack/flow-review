@@ -81,7 +81,35 @@ test('a flow file whose name has glob characters is found by its own name', (t) 
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual([...r.stdout.matchAll(/^ok flows\/(.+)\.flow\.json:/gm)].map((m) => m[1]), names);
   }
+  // Longer than a file name may be, so it can't be looked up as one.
+  const long = (name) => `flows/{${name},${Array.from({ length: 20 }, (_, i) => `another-long-flow-name-${i}`).join(',')}}.flow.json`;
+  const found = validate(long('a'));
+  assert.equal(found.status, 0, found.stderr);
+  assert.match(found.stdout, /^ok flows\/a\.flow\.json:/m);
+  const missed = validate(long('b'));
+  assert.equal(missed.status, 2, missed.stderr);
+  assert.match(missed.stderr, /no flow files match .*; flows found are .*flows\/a\.flow\.json/);
   const none = validate('flows/[zz].flow.json');
   assert.equal(none.status, 2, none.stderr);
   assert.match(none.stderr, /no flow files match flows\/\[zz\]\.flow\.json; flows found are .*flows\/a\.flow\.json/);
+});
+
+test('a misspelt flow name lists the flows there are, of every type and up to 20', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-listed-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const validate = () => spawnSync(process.execPath, [path.join(root, 'bin/flow-review.mjs'), 'validate', 'flows/typo.flow.json'], { cwd, encoding: 'utf8' });
+  const nothing = validate();
+  assert.equal(nothing.status, 2, nothing.stderr);
+  assert.match(nothing.stderr, /no flow files match flows\/typo\.flow\.json; none were found under flows\/ either/);
+  fs.mkdirSync(path.join(cwd, 'flows'));
+  for (const type of ['ts', 'mts', 'js', 'mjs', 'json']) {
+    const file = path.join(cwd, 'flows', `checkout.flow.${type}`);
+    fs.writeFileSync(file, '');
+    const r = validate();
+    assert.equal(r.status, 2, r.stderr);
+    assert.ok(r.stderr.includes(`flows found are flows/checkout.flow.${type}`), r.stderr);
+    fs.rmSync(file);
+  }
+  for (let i = 0; i < 22; i++) fs.writeFileSync(path.join(cwd, 'flows', `f${i}.flow.json`), '');
+  assert.match(validate().stderr, / and 2 more/);
 });
