@@ -28,6 +28,7 @@ test('a start command that fails says why on the line that says it failed', asyn
   try {
     await assert.rejects(app('node srver.mjs'), /^Error: the app exited \(1\) before http:\/\/127\.0\.0\.1:1\/ answered: Error: Cannot find module .*srver\.mjs'$/);
     await assert.rejects(app('node -e "console.error(\'port taken\'); process.exit(3)"'), /answered: port taken$/);
+    await assert.rejects(app(`node -e "console.error('npm error code ELIFECYCLE\\nError: no database'); process.exit(1)"`), /answered: Error: no database$/);
   } finally {
     await stopApps();
   }
