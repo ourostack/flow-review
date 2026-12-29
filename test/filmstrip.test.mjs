@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { deflateSync } from 'node:zlib';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
@@ -1365,6 +1366,33 @@ test('opt-in run emits a standalone complete packet and records real defects and
   }
   assert.deepEqual(report.evidence.dropped, { evidence: 0, moments: 0, bytes: 0, filmstripFrames: 0, contactSheets: 0 });
   fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+test('CDP boot fixture starts its own browser when the old debugging port is occupied', { timeout: 30_000 }, async () => {
+  const occupied = http.createServer((req, res) => { res.writeHead(503); res.end(); });
+  occupied.listen(5310, '127.0.0.1');
+  await once(occupied, 'listening');
+  const child = spawn(process.execPath, ['test/fixtures/filmstrip/cdp-app.mjs'], { cwd: root });
+  let stderr = '';
+  child.stderr.on('data', (data) => { stderr += data; });
+  const ended = once(child, 'close');
+  const lines = createInterface({ input: child.stdout });
+  try {
+    const [line] = await Promise.race([
+      once(lines, 'line', { signal: AbortSignal.timeout(20_000) }),
+      ended.then(([code]) => { throw new Error(`fixture exited (${code}): ${stderr}`); }),
+    ]);
+    const { cdp } = JSON.parse(line);
+    assert.notEqual(new URL(cdp).port, '5310');
+    const version = await fetch(`${cdp}/json/version`, { signal: AbortSignal.timeout(3000) });
+    assert.equal(version.status, 200);
+    assert.ok((await version.json()).webSocketDebuggerUrl);
+  } finally {
+    lines.close();
+    child.kill('SIGTERM');
+    await ended;
+    await new Promise((resolve) => occupied.close(resolve));
+  }
 });
 
 test('CDP boot capture starts with app startup and continues a named-window journey', { timeout: 90_000 }, () => {

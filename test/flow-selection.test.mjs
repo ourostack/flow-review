@@ -27,6 +27,9 @@ test('every flow pattern must match a flow, including in merge coverage', (t) =>
     assert.match(r.stderr, /no flow files match/);
     assert.equal(fs.readFileSync(path.join(out, 'report.json'), 'utf8'), 'previous report');
   }
+  const empty = cli('validate', valid, '');
+  assert.equal(empty.status, 2, empty.stderr);
+  assert.match(empty.stderr, /no flow files match \(empty\)/);
   const notFlow = cli('validate', valid, 'package.json');
   assert.equal(notFlow.status, 2, notFlow.stderr);
   assert.match(notFlow.stderr, /package\.json/);
