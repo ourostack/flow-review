@@ -21,6 +21,7 @@ test('run, shard, merge and judge', { timeout: 240_000 }, async (t) => {
   await t.test('run writes a valid report, findings, evidence, moments and judge packets', () => {
     const r = cli('run', FLOWS, '--out', full);
     assert.equal(r.status, 1, `fails on planted defects:\n${r.stderr}`);
+    assert.ok(r.stderr.trimEnd().endsWith(`-> ${full}/summary.md`), `the last line names the file a person reads:\n${r.stderr}`);
     const { report, findings } = read(full);
     assert.deepEqual(validate('report', report), []);
     for (const f of findings) assert.deepEqual(validate('finding', f), [], JSON.stringify(f));
