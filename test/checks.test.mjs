@@ -140,6 +140,8 @@ test('deadSpace: the room beside a small dialog\'s button is not dead space; a l
   const dialog = (style, body) => `<main><h1>Page</h1></main><div role="dialog" aria-modal="true" aria-label="Rename" style="position:fixed;top:40px;left:40px;padding:16px;box-sizing:content-box;background:#fff;${style}">${body}</div>`;
   const form = '<label style="display:block">Name<input style="display:block;width:100%;height:32px"></label><button style="margin-top:8px;width:96px;height:56px">Save</button>';
   await both('deadSpace', dialog('width:224px', form), dialog('width:320px;height:320px', '<p>One line.</p>'));
+  // A blank strip under the form, less than 120 px high: nothing is beside it, so the dialog is simply too tall.
+  await both('deadSpace', dialog('width:320px', form.replace('width:96px', 'width:100%')), dialog('width:320px;height:210px', form.replace('width:96px', 'width:100%')));
 });
 
 test('repetition', async () => {
