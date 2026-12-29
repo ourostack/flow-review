@@ -9,7 +9,10 @@ import { discover, loadFlow } from '../lib/load.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Refused before its app starts, so it serves nothing.
-const REFUSED = { 'headless.test.mjs': ['test/fixtures/routes/flows/goto-route.flow.json'] };
+const REFUSED = {
+  'cells.test.mjs': ['test/fixtures/flows/web.flow.ts'],
+  'headless.test.mjs': ['test/fixtures/routes/flows/goto-route.flow.json'],
+};
 
 test('no two test files serve a flow on the same port', async () => {
   const users = new Map();
