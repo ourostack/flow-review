@@ -6,7 +6,7 @@ inputs:
     default: run
   flows:
     description: Space-separated flow globs, relative to working-directory.
-    default: flows/**/*.flow.ts flows/**/*.flow.json
+    default: flows/**/*.flow.{ts,json}
   shard:
     description: This job's shard, k/n.
     default: 1/1
