@@ -1373,7 +1373,9 @@ test('CDP boot capture starts with app startup and continues a named-window jour
     'bin/flow-review.mjs', 'run', 'test/fixtures/filmstrip/cdp-boot.flow.json',
     '--engine', 'chromium', '--filmstrip', '--out', cdpScratch, '--evidence-max', 'none',
   ], { cwd: root, encoding: 'utf8', timeout: 85_000 });
-  assert.equal(result.status, 0, `clean CDP boot flow should pass:\n${result.stderr}\n${result.stdout}`);
+  const boots = path.join(cdpScratch, 'findings.jsonl');
+  const said = fs.existsSync(boots) ? fs.readFileSync(boots, 'utf8').split('\n').filter((line) => line.includes('"pass":false')).join('\n').slice(0, 4000) : '';
+  assert.equal(result.status, 0, `clean CDP boot flow should pass:\n${result.stderr}\n${result.stdout}\n${said}`);
   const report = JSON.parse(fs.readFileSync(path.join(cdpScratch, 'report.json'), 'utf8'));
   assert.deepEqual(validate('report', report), []);
   const boot = report.filmstrips.find((strip) => strip.step === 'app-boot');

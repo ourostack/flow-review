@@ -143,6 +143,11 @@ test('deadSpace: the room beside a small dialog\'s button is not dead space; a l
   // The same room beside the button of a wider dialog.
   const wide = (w, h) => `<label style="display:block">Name<input style="display:block;width:100%;height:32px"></label><button style="margin-top:8px;width:${w}px;height:${h}px">Save</button>`;
   await both('deadSpace', dialog('width:480px', wide(96, 48)), dialog('width:640px;height:280px', `<div style="height:168px;background:#ddd">${'Words. '.repeat(20)}</div><button style="margin-top:8px;width:96px;height:48px">Save</button>`));
+  // Beside a hint and its button, beside two buttons one above the other, and beside a button set further down.
+  const field = '<label style="display:block">Name<input style="display:block;width:100%;height:40px;box-sizing:border-box"></label>';
+  for (const rows of ['<p style="margin:0">Required</p><button style="margin-top:12px;width:80px;height:44px">Save</button>', '<button style="display:block;margin-top:12px;width:96px;height:40px">Save</button><button style="display:block;margin-top:12px;width:96px;height:40px">Cancel</button>', '<button style="margin-top:24px;width:96px;height:56px">Save</button>']) {
+    await both('deadSpace', dialog('width:320px;box-sizing:border-box', field + rows), dialog('width:320px;height:320px', '<p>One line.</p>'));
+  }
   // A long empty column that stops just short of an edge.
   await both('deadSpace', dialog('width:224px', form), dialog('width:352px;height:720px', `<h2 style="margin:0;height:72px;background:#ddd">Rename this book</h2><div style="width:232px;height:648px;background:#ddd">A list</div>`));
   // A blank strip under the form, less than 120 px high: nothing is beside it, so the dialog is simply too tall.

@@ -45,8 +45,32 @@
       }
     },
     {
-      "waitFor": {
-        "text": "Join"
+      "act": {
+        "role": "button",
+        "name": "Fill",
+        "verb": "click"
+      }
+    },
+    {
+      "capture": {
+        "moment": "thirteen"
+      }
+    },
+    {
+      "capture": {
+        "moment": "same"
+      }
+    },
+    {
+      "act": {
+        "role": "button",
+        "name": "Swap",
+        "verb": "click"
+      }
+    },
+    {
+      "capture": {
+        "moment": "others"
       }
     }
   ],

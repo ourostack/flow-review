@@ -181,7 +181,11 @@ test('two fields that say nothing are two faults, though each is where the other
   const r = cli('run', 'test/fixtures/repeat/wizard/*.flow.json', '--out', out);
   assert.equal(r.status, 1, r.stderr);
   const bad = read(out).findings.filter((f) => !f.pass && f.check === 'axe');
-  assert.deepEqual(bad.map((f) => f.seenAt ?? [f.step]), [['one', 'still'], ['two', 'end']], JSON.stringify(bad));
+  const at = (list) => list.map((f) => f.seenAt ?? [f.step]);
+  assert.deepEqual(at(bad.slice(0, 2)), [['one', 'still'], ['two']], JSON.stringify(bad));
+  // axe names ten of thirteen and counts the rest: once for the same three, again for three others.
+  assert.deepEqual(at(bad.filter((f) => /more/.test(f.measured))), [['thirteen', 'same'], ['others']], JSON.stringify(bad));
+  assert.equal(bad.length, 2 + 11 + 11);
   fs.rmSync(out, { recursive: true, force: true });
 });
 
