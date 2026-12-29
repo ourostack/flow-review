@@ -6,7 +6,7 @@ import { validate } from '../lib/schema.mjs';
 import { partition, exactlyOnce, unitsOf, parseShard, DEFAULT_MS } from '../lib/matrix.mjs';
 import { expectFindings, runCommand, sendRequest, fieldOk } from '../lib/agent.mjs';
 import { routeMatches, resolveUrl } from '../lib/web.mjs';
-import { exitCodeFor } from '../lib/report.mjs';
+import { buildReport, exitCodeFor, markdown } from '../lib/report.mjs';
 import { startApp, stopApps } from '../lib/app.mjs';
 
 const web = { name: 'web', surface: 'web', app: { url: 'http://127.0.0.1:1/' }, matrix: { viewports: ['390x844', '1440x900'], themes: ['light', 'dark'], reducedMotion: [true] }, steps: [{ goto: '/' }, { act: { role: 'button', name: 'Open', verb: 'click' } }, { capture: { moment: 'open' } }, { tabTraverse: true }], checks: { thresholds: { deadSpace: 0.3 }, designSystem: { marker: '[data-ouro]' } }, rubric: ['craft'] };
@@ -121,6 +121,13 @@ test('routes and URLs', () => {
   assert.equal(resolveUrl('http://h:1/base/', '/?fixture=empty'), 'http://h:1/base/?fixture=empty');
   assert.equal(resolveUrl('http://h:1/', '/x'), 'http://h:1/x');
   assert.equal(resolveUrl('http://h:1/app', 'x'), 'http://h:1/app/x');
+});
+
+test('markdown: a backslash in a finding\'s label is printed, not read as an escape', () => {
+  const finding = { check: 'axe', flow: 'a', step: 'end', cell: {}, label: 'C:\\|x', pass: false };
+  const report = buildReport({ units: [], findings: [finding], startedAt: 0, finishedAt: 1 });
+  const md = markdown(report, [finding]);
+  assert.match(md, /C:\\\\\\\|x/);
 });
 
 test('--fail-on', () => {
