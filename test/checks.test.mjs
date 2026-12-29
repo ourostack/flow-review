@@ -136,6 +136,12 @@ test('deadSpace', async () => {
   assert.match(f.label, /#empty/);
 });
 
+test('deadSpace: the room beside a small dialog\'s button is not dead space; a large empty area in a dialog is', async () => {
+  const dialog = (style, body) => `<main><h1>Page</h1></main><div role="dialog" aria-modal="true" aria-label="Rename" style="position:fixed;top:40px;left:40px;padding:16px;box-sizing:content-box;background:#fff;${style}">${body}</div>`;
+  const form = '<label style="display:block">Name<input style="display:block;width:100%;height:32px"></label><button style="margin-top:8px;width:96px;height:56px">Save</button>';
+  await both('deadSpace', dialog('width:224px', form), dialog('width:320px;height:320px', '<p>One line.</p>'));
+});
+
 test('repetition', async () => {
   const s = 'This exact sentence is long enough to count as repeated text.';
   await both('repetition', `<main><p>${s}</p><p>${s}</p></main>`, `<main><p>${s}</p><p>${s}</p><p>${s}</p></main>`);
