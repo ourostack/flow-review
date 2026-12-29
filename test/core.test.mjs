@@ -7,6 +7,7 @@ import { partition, exactlyOnce, unitsOf, parseShard, DEFAULT_MS } from '../lib/
 import { expectFindings, runCommand, sendRequest, fieldOk } from '../lib/agent.mjs';
 import { routeMatches, resolveUrl } from '../lib/web.mjs';
 import { exitCodeFor } from '../lib/report.mjs';
+import { startApp, stopApps } from '../lib/app.mjs';
 
 const web = { name: 'web', surface: 'web', app: { url: 'http://127.0.0.1:1/' }, matrix: { viewports: ['390x844', '1440x900'], themes: ['light', 'dark'], reducedMotion: [true] }, steps: [{ goto: '/' }, { act: { role: 'button', name: 'Open', verb: 'click' } }, { capture: { moment: 'open' } }, { tabTraverse: true }], checks: { thresholds: { deadSpace: 0.3 }, designSystem: { marker: '[data-ouro]' } }, rubric: ['craft'] };
 
@@ -19,6 +20,17 @@ test('schema: a valid flow passes; mistakes name their field', () => {
   assert.match(validate('flow', { ...web, checks: { thresholds: { deadSpace: 2 } } }).join(), /deadSpace/);
   assert.match(validate('flow', { ...web, bogus: 1 }).join(), /bogus/);
   assert.ok(validate('flow', { ...web, steps: [{ goto: '/', capture: { moment: 'x' } }] }).length > 0, 'one verb per step');
+});
+
+// The finding holds the first lines of this message only, so the reason has to be on the first.
+test('a start command that fails says why on the line that says it failed', async () => {
+  const app = (start) => startApp({ start, url: 'http://127.0.0.1:1/' }, import.meta.dirname, 'k');
+  try {
+    await assert.rejects(app('node srver.mjs'), /^Error: the app exited \(1\) before http:\/\/127\.0\.0\.1:1\/ answered: Error: Cannot find module .*srver\.mjs'$/);
+    await assert.rejects(app('node -e "console.error(\'port taken\'); process.exit(3)"'), /answered: port taken$/);
+  } finally {
+    await stopApps();
+  }
 });
 
 test('schema: rubric answers', () => {
