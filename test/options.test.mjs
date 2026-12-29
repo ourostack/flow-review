@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const flow = 'test/fixtures/flows/agent.flow.json';
+const cli = (...args) => spawnSync(process.execPath, ['bin/flow-review.mjs', ...args], { cwd: root, encoding: 'utf8' });
+
+test('empty check selections are refused before replacing a report', (t) => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-options-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(out, 'report.json'), 'previous report');
+  for (const option of ['--fail-on', '--only']) {
+    for (const value of ['', ' ', ',', 'fields,', ',fields', 'fields, ,exit']) {
+      const r = cli('run', flow, '--out', out, option, value);
+      assert.equal(r.status, 2, `${option} ${JSON.stringify(value)}: ${r.stderr}`);
+      assert.match(r.stderr, /checks are .*axe.*fields/, r.stderr);
+      assert.equal(fs.readFileSync(path.join(out, 'report.json'), 'utf8'), 'previous report');
+    }
+  }
+  const merge = cli('merge', '--out', out, '--fail-on', '');
+  assert.equal(merge.status, 2, merge.stderr);
+  assert.match(merge.stderr, /checks are .*axe.*fields/);
+});
+
+test('repeated scalar options are refused instead of dropping a value', () => {
+  for (const args of [
+    ['run', flow, '--cells', 'typo', '--cells', 'agent'],
+    ['run', flow, '--cells=agent', '--cells=typo'],
+    ['run', flow, '--fail-on', 'fields', '--fail-on', 'none'],
+    ['run', flow, '--only', 'fields', '--only', 'exit'],
+    ['run', flow, '--filmstrip', '--filmstrip'],
+    ['run', flow, '--engine', 'chromium', '--engines', 'webkit'],
+    ['parity', 'run', 'missing.json', '--only', 'first', '--only', 'second'],
+    ['constrain', '--print', '--cpu', '1', '--cpu', '2'],
+  ]) {
+    const r = cli(...args);
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
+    assert.match(r.stderr, /repeated|repeat|more than once/, r.stderr);
+  }
+});
+
+test('omitted selections, none and repeated merge flows remain supported', (t) => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-options-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const defaultRun = cli('run', flow, '--out', path.join(out, 'default'));
+  assert.equal(defaultRun.status, 1, defaultRun.stderr);
+  const none = cli('run', flow, '--out', path.join(out, 'none'), '--fail-on', 'none');
+  assert.equal(none.status, 0, none.stderr);
+  const selected = cli('run', flow, '--out', path.join(out, 'selected'), '--only', 'fields,exit', '--fail-on', 'fields');
+  assert.equal(selected.status, 1, selected.stderr);
+  const merged = cli('merge', '--out', path.join(out, 'merge'), '--fail-on', 'none',
+    '--flows', flow, '--flows', 'test/fixtures/coverage/gated.flow.json');
+  assert.equal(merged.status, 3, merged.stderr);
+  const report = JSON.parse(fs.readFileSync(path.join(out, 'merge', 'report.json'), 'utf8'));
+  assert.equal(report.coverage.missing.length, 2);
+});
+
+test('the action omits a blank only input and passes a blank fail-on input', (t) => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-action-options-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
+  const script = action.split('    - name: flow-review ${{ inputs.command }}')[1].split('      run: |\n')[1].split('    - name: Upload the report')[0].replace(/^        /gm, '');
+  const env = { ...process.env, GITHUB_ACTION_PATH: root, CMD: 'run', FLOWS: flow, SHARD: '1/1', ONLY: '', OUT: path.join(out, 'report'), GITHUB_OUTPUT: path.join(out, 'output'), GITHUB_STEP_SUMMARY: path.join(out, 'summary') };
+  for (const [failOn, expected] of [['any', 1], ['', 2]]) {
+    const r = spawnSync('bash', ['-e', '-c', script], { cwd: root, encoding: 'utf8', env: { ...env, FAIL_ON: failOn } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(fs.readFileSync(env.GITHUB_OUTPUT, 'utf8'), new RegExp(`exit-code=${expected}(?:\\n|$)`));
+    fs.rmSync(env.GITHUB_OUTPUT);
+    fs.rmSync(env.OUT, { recursive: true, force: true });
+  }
+});
