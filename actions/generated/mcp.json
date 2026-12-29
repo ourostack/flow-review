@@ -1,5 +1,5 @@
 {
-  "generator": "ouro-actions 1.17.25",
+  "generator": "ouro-actions 1.17.27",
   "set": "flow-review",
   "tools": [
     {
