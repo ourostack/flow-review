@@ -1,0 +1,15 @@
+{
+  "schema": "flow-review/0",
+  "name": "Repeat fixture: many",
+  "surface": "web",
+  "app": { "start": "node test/fixtures/serve.mjs 5309 test/fixtures/repeat", "url": "http://127.0.0.1:5309/" },
+  "matrix": { "viewports": ["1280x800"], "themes": ["light"], "reducedMotion": [true] },
+  "steps": [
+    { "id": "open", "goto": "/many.html" },
+    { "capture": { "moment": "all" } },
+    { "act": { "role": "button", "name": "Hide three", "verb": "click" } },
+    { "capture": { "moment": "fewer" } },
+    { "act": { "role": "button", "name": "Swap all", "verb": "click" } }
+  ],
+  "checks": { "only": ["contrast"] }
+}

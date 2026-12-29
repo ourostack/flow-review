@@ -158,6 +158,20 @@ test('one fault there at two captures is one finding that names both', { timeout
   fs.rmSync(out, { recursive: true, force: true });
 });
 
+test('past the cap, repeats are still one fault each, other faults are still said, and a late crop is still taken', { timeout: 120_000 }, () => {
+  const out = path.join(scratch, 'repeat-many');
+  const r = cli('run', 'test/fixtures/repeat/many/*.flow.json', '--out', out);
+  assert.equal(r.status, 1, r.stderr);
+  const { report, findings } = read(out);
+  const bad = findings.filter((f) => !f.pass);
+  // 27 faint lines, then 27 others: 25 of each are said one by one and 2 are counted, and none of the first set twice.
+  assert.equal(report.summary.failures, 54, JSON.stringify(bad));
+  const rest = bad.filter((f) => f.more);
+  assert.deepEqual(rest.map((f) => [f.more, f.seenAt?.length ?? 1]), [[2, 2], [2, 1]], JSON.stringify(rest));
+  assert.ok(bad.find((f) => f.step === 'all' && f.selector === 'p:nth-child(4)').evidence, 'the fourth had no crop until the first three were gone');
+  fs.rmSync(out, { recursive: true, force: true });
+});
+
 test('a strict-CSP page: the engine\'s own styles break no rule, and the page\'s own inline style still fails', { timeout: 120_000 }, () => {
   const out = path.join(scratch, 'csp');
   const r = cli('run', 'test/fixtures/csp/flows/*.flow.json', '--out', out, '--fail-on', 'none');
