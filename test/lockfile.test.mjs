@@ -24,7 +24,7 @@ test('every lockfile installs every package from the public npm registry', () =>
   }
 });
 
-test('npm run in this repository uses the public registry, whatever the computer\'s own npm config says', () => {
+test('npm run in this repository uses the public registry in place of the one in the computer\'s own .npmrc', () => {
   assert.match(fs.readFileSync(path.join(root, '.npmrc'), 'utf8'), /^registry=https:\/\/registry\.npmjs\.org\/$/m);
 });
 
