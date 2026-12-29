@@ -21,7 +21,7 @@ const browser = await launchBrowser(chromium, {
   headless: true,
   args: [
   '--remote-debugging-address=127.0.0.1',
-  '--remote-debugging-port=5309',
+  '--remote-debugging-port=5310',
   ],
 });
 
@@ -36,14 +36,14 @@ const deadline = Date.now() + 15_000;
 let endpointReady = false;
 while (Date.now() < deadline) {
   try {
-    const response = await fetch('http://127.0.0.1:5309/json/version', { signal: AbortSignal.timeout(300) });
+    const response = await fetch('http://127.0.0.1:5310/json/version', { signal: AbortSignal.timeout(300) });
     endpointReady = response.ok;
     if (endpointReady) break;
   } catch {}
   await new Promise((resolve) => setTimeout(resolve, 50));
 }
 if (!endpointReady) throw new Error('test Chrome did not expose CDP');
-process.stdout.write(`${JSON.stringify({ cdp: 'http://127.0.0.1:5309' })}\n`);
+process.stdout.write(`${JSON.stringify({ cdp: 'http://127.0.0.1:5310' })}\n`);
 
 await new Promise((resolve) => setTimeout(resolve, 700));
 const context = await browser.newContext();
