@@ -18,6 +18,9 @@ test('cell filters reject every unmatched text before replacing a report', (t) =
   for (const [filter, unknown] of [
     ['390-light', '390-light'],
     ['390x844-light,390-light,typo', '390-light, typo'],
+    ['', '(empty)'],
+    [',', '(empty), (empty)'],
+    ['390x844-light, ', '(empty)'],
   ]) {
     const r = cli('run', flows, '--out', out, '--cells', filter);
     assert.equal(r.status, 2, r.stderr);
