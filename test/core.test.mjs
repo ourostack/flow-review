@@ -38,6 +38,9 @@ test('schema: a mistyped step key is one line that names the key meant', () => {
   assert.deepEqual(validate('flow', { ...web, steps: [{ gotoo: '/' }] }), ['/steps/0 unknown step "gotoo"; did you mean "goto"?']);
   assert.deepEqual(validate('flow', { ...web, steps: [{ goto: '/', expct: { visible: 'x' } }] }), ['/steps/0 unknown step key "expct"; did you mean "expect"?']);
   assert.deepEqual(validate('flow', { ...web, steps: [{ act: { role: 'button', name: 'Talk', verb: 'hold', key: 'Space', during: [{ captur: { moment: 'x' } }] } }] }), ['/steps/0/act/during/0 unknown step "captur"; did you mean "capture"?']);
+  const both = validate('flow', { ...web, steps: [{ act: { role: 'button', name: 'Talk', verb: 'smash', during: [{ captur: { moment: 'x' } }] } }] }).join('\n');
+  assert.match(both, /unknown step "captur"/);
+  assert.match(both, /\/steps\/0\/act\/verb must be equal to one of/, 'a real error beside the typo is still said');
   assert.deepEqual(validate('flow', { name: 'cli', surface: 'agent-cli', steps: [{ runn: ['x'] }] }), ['/steps/0 unknown step "runn"; did you mean "run"?']);
   assert.match(validate('flow', { ...web, steps: [{ navigate: '/' }] }).join('\n'), /^\/steps\/0 unknown step "navigate"; a step is one of goto, act, /);
 });
