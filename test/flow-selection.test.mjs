@@ -33,10 +33,9 @@ test('every flow pattern must match a flow, including in merge coverage', (t) =>
 });
 
 test('valid patterns, brace alternatives, and default discovery still work', (t) => {
-  const r = cli('validate', valid, 'test/fixtures/flows/web.flow.ts');
+  const r = cli('validate', valid);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /agent\.flow\.json/);
-  assert.match(r.stdout, /web\.flow\.ts/);
 
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-default-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -44,9 +43,12 @@ test('valid patterns, brace alternatives, and default discovery still work', (t)
   const bin = path.join(root, 'bin/flow-review.mjs');
   const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
   const pattern = /^  flows:\n(?:.*\n)*?    default: (.+)$/m.exec(action)[1];
-  for (const file of [valid, 'test/fixtures/flows/web.flow.ts']) {
-    const name = path.basename(file);
-    fs.copyFileSync(path.join(root, file), path.join(cwd, 'flows', name));
+  const formats = [
+    ['agent.flow.json', fs.readFileSync(path.join(root, valid), 'utf8')],
+    ['sample.flow.ts', `export default { schema: 'flow-review/0', name: 'Sample TypeScript', surface: 'agent-cli', steps: [{ run: ['node', '--version'] }] };`],
+  ];
+  for (const [name, content] of formats) {
+    fs.writeFileSync(path.join(cwd, 'flows', name), content);
     for (const args of [[], [pattern]]) {
       const result = spawnSync(process.execPath, [bin, 'validate', ...args], { cwd, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
