@@ -156,6 +156,42 @@ test('a hung cell becomes a timeout finding and the shard finishes; a hung step 
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
+test('a target that is not on the page fails once the page settles, naming what is there; one that comes late is found', { timeout: 180_000 }, async (t) => {
+  const out = path.join(scratch, 'missing');
+  fs.rmSync(out, { recursive: true, force: true });
+  const r = spawnSync(process.execPath, ['bin/flow-review.mjs', 'run', 'test/fixtures/missing/flows/*.flow.json', '--out', out, '--fail-on', 'none'], { cwd: root, encoding: 'utf8', env: { ...process.env, FLOW_REVIEW_WORKERS: '6' } });
+  assert.equal(r.status, 0, r.stderr);
+  const { findings } = read(out);
+  const last = (flow) => findings.filter((f) => f.flow === `Missing fixture: ${flow}` && f.check === 'step').at(-1);
+
+  await t.test('a mistyped name: the names on the page, closest first, soon after it settled', () => {
+    const f = last('a mistyped name');
+    assert.equal(f.pass, false);
+    assert.equal(f.measured, 'No button named "Offer book". Buttons here: "Offer a book", "Help", "Say \\"hi\\": it\'s free", 1 without a name.');
+    assert.match(f.fix, /waitFor/);
+    assert.ok(f.ms >= 5000 && f.ms < 20_000, `${f.ms} ms`);
+  });
+  await t.test('a control that comes after a slow answer is found', () => {
+    const f = last('a control that comes late');
+    assert.deepEqual([f.step, f.pass], ['press', true], f.measured);
+    assert.ok(f.ms > 6000, `it came later than the page's 5 s of stillness: ${f.ms} ms`);
+  });
+  await t.test('a page that never settles: the names, at timeouts.stepMs', () => {
+    const f = last('a page that never settles');
+    assert.equal(f.measured, 'No button named "Offer book" after 7000 ms (timeouts.stepMs). Buttons here: "Offer a book".');
+    assert.ok(f.ms >= 7000, `${f.ms} ms`);
+  });
+  await t.test('waitFor and expect wait their whole time, then name what is there', () => {
+    assert.equal(last('a waitFor').measured, 'No link named "Shelves" after 1200 ms. No other link here.');
+    assert.equal(last('an expect').measured, 'No heading named "Thank you" after 5000 ms. Headings here: "Books".');
+  });
+  await t.test('timeouts.stepMs is the limit past 30 s too', () => {
+    const f = last('a button that stays disabled');
+    assert.equal(f.measured, 'act took over 31000 ms (timeouts.stepMs): role=button name="Never enabled"');
+  });
+  fs.rmSync(out, { recursive: true, force: true });
+});
+
 test('merge gates coverage per flow: missing advisory cells are findings, missing gated cells fail, a missing report is missing cells', async (t) => {
   fs.rmSync(path.join(scratch, 'cov'), { recursive: true, force: true });
   const dir = (n) => path.join(scratch, 'cov', n);

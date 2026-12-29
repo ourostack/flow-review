@@ -23,3 +23,68 @@ test('a large empty area is cropped whole, scaled to 1000 px, under 300 KB', asy
   assert.ok(size[0] / size[1] > 1.2, `the whole wide area, not a corner: ${size}`);
   await page.context().close();
 });
+
+/** The saved crop's size, and where its red box is (null without one). */
+async function boxed(page, rel) {
+  const src = `data:image/${rel.endsWith('.webp') ? 'webp' : 'png'};base64,${fs.readFileSync(path.join(out, rel)).toString('base64')}`;
+  return page.evaluate(async (s) => {
+    const i = new Image();
+    i.src = s;
+    await i.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: i.naturalWidth, height: i.naturalHeight });
+    const g = c.getContext('2d');
+    g.drawImage(i, 0, 0);
+    const { data } = g.getImageData(0, 0, c.width, c.height);
+    let [l, t, r, b] = [Infinity, Infinity, -1, -1];
+    for (let p = 0; p < data.length; p += 4) {
+      if (data[p] < 200 || data[p + 1] > 30 || data[p + 2] > 30) continue;
+      const x = (p / 4) % c.width;
+      const y = Math.floor(p / 4 / c.width);
+      [l, t, r, b] = [Math.min(l, x), Math.min(t, y), Math.max(r, x), Math.max(b, y)];
+    }
+    return { w: c.width, h: c.height, red: r < 0 ? null : { x: l, y: t, w: r - l + 1, h: b - t + 1 } };
+  }, src);
+}
+const refOf = (page, selector) => page.evaluate((s) => window.__fr.ref(document.querySelector(s)), selector);
+const near = (a, b, what) => { for (const k of Object.keys(b)) assert.ok(Math.abs(a[k] - b[k]) <= 1, `${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
+
+// The page's own popover and backdrop styles, and a transform that would move a box fixed inside the dialog.
+const LAYERED = `<style>
+  [popover] { opacity: 0.2; transform: translateX(40px); padding: 30px; }
+  dialog { position: fixed; left: 100px; top: 80px; margin: 0; width: 300px; height: 400px; box-sizing: border-box; padding: 20px; border: 1px solid #333; overflow: hidden; transform: translateX(10px); }
+  #menu { inset: auto; left: 500px; top: 60px; margin: 0; width: 200px; height: 240px; box-sizing: border-box; padding: 10px; border: 0; opacity: 1; transform: none; }
+</style><main><h1>Books</h1><button id="plain">Offer</button></main>
+<dialog aria-label="Offer a book"><label>Title <input></label><button id="add">Add</button></dialog>
+<div id="menu" popover="manual"><button id="item">Copy link</button></div>`;
+
+for (const [layer, open, selector, box] of [
+  ['modal dialog', () => document.querySelector('dialog').showModal(), 'dialog', { x: 110, y: 80, w: 300, h: 400 }],
+  ['popover', () => document.querySelector('#menu').showPopover(), '#menu', { x: 500, y: 60, w: 200, h: 240 }],
+]) {
+  test(`a fault in a ${layer} is boxed in red, with the whole ${layer} around it`, async () => {
+    const page = await pageWith(LAYERED);
+    await page.evaluate(open);
+    const area = { x: 20, y: 120, w: 128, h: 64 };
+    const rel = await crop(page, await launch(), out, { ref: await refOf(page, selector), offset: area });
+    const pic = await boxed(page, rel);
+    assert.ok(pic.red, 'the picture has a red box');
+    near(pic.red, { x: 16 + area.x - 3, y: 16 + area.y - 3, w: area.w + 6, h: area.h + 6 }, 'round the empty area');
+    near(pic, { w: box.w + 32, h: box.h + 32 }, `the whole ${layer}`);
+    const inside = await boxed(page, await crop(page, await launch(), out, { ref: await refOf(page, selector === 'dialog' ? '#add' : '#item') }));
+    assert.ok(inside.red, 'a control in it is boxed too');
+    near(inside, { w: box.w + 32, h: box.h + 32 }, `the whole ${layer} round its control`);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#__fr-mark').length), 0, 'the box is gone from the page');
+    assert.ok(await page.evaluate((s) => document.querySelector(s).matches(':modal, :popover-open'), selector), `the ${layer} is still open`);
+    await page.context().close();
+  });
+}
+
+test('a fault on the page itself is boxed as closely as before', async () => {
+  const page = await pageWith(LAYERED);
+  const r = await page.evaluate(() => { const b = document.querySelector('#plain').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
+  const pic = await boxed(page, await crop(page, await launch(), out, { ref: await refOf(page, '#plain') }));
+  const left = Math.min(16, r.x);
+  near(pic, { w: left + r.w + 16, h: r.h + 32 }, '16 px round the button');
+  near(pic.red, { x: left - 3, y: 13, w: r.w + 6, h: r.h + 6 }, 'round the button');
+  await page.context().close();
+});

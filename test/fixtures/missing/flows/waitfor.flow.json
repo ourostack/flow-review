@@ -1,0 +1,39 @@
+{
+  "schema": "flow-review/0",
+  "name": "Missing fixture: a waitFor",
+  "surface": "web",
+  "app": {
+    "start": "node test/fixtures/serve.mjs 5330 test/fixtures/missing",
+    "url": "http://127.0.0.1:5330/"
+  },
+  "matrix": {
+    "viewports": [
+      "800x600"
+    ],
+    "themes": [
+      "light"
+    ],
+    "reducedMotion": [
+      true
+    ]
+  },
+  "steps": [
+    {
+      "id": "open",
+      "goto": "/"
+    },
+    {
+      "id": "wait",
+      "waitFor": {
+        "role": "link",
+        "name": "Shelves",
+        "ms": 1200
+      }
+    }
+  ],
+  "checks": {
+    "only": [
+      "overflow"
+    ]
+  }
+}
