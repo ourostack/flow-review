@@ -25,6 +25,7 @@ test('every flow pattern must match a flow, including in merge coverage', (t) =>
     assert.equal(r.status, 2, r.stderr);
     assert.ok(r.stderr.includes(missing), r.stderr);
     assert.match(r.stderr, /no flow files match/);
+    assert.ok(r.stderr.includes(`flows found are ${valid}`), r.stderr);
     assert.equal(fs.readFileSync(path.join(out, 'report.json'), 'utf8'), 'previous report');
   }
   const empty = cli('validate', valid, '');
@@ -59,4 +60,28 @@ test('valid patterns, brace alternatives, and default discovery still work', (t)
     }
     fs.rmSync(path.join(cwd, 'flows', name));
   }
+});
+
+test('a flow file whose name has glob characters is found by its own name', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-names-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(cwd, 'flows'));
+  for (const name of ['[slug]', '{x,y}', 'a']) {
+    const flow = { schema: 'flow-review/0', name, surface: 'agent-cli', steps: [{ run: ['node', '--version'] }] };
+    fs.writeFileSync(path.join(cwd, 'flows', `${name}.flow.json`), JSON.stringify(flow));
+  }
+  const validate = (...args) => spawnSync(process.execPath, [path.join(root, 'bin/flow-review.mjs'), 'validate', ...args], { cwd, encoding: 'utf8' });
+  for (const [args, names] of [
+    [['flows/[slug].flow.json'], ['[slug]']],
+    [['flows/a.flow.json', 'flows/[slug].flow.json', 'flows/{x,y}.flow.json'], ['[slug]', 'a', '{x,y}']],
+    [['flows/[ab].flow.json'], ['a']],
+    [['flows/{a,missing}.flow.json'], ['a']],
+  ]) {
+    const r = validate(...args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([...r.stdout.matchAll(/^ok flows\/(.+)\.flow\.json:/gm)].map((m) => m[1]), names);
+  }
+  const none = validate('flows/[zz].flow.json');
+  assert.equal(none.status, 2, none.stderr);
+  assert.match(none.stderr, /no flow files match flows\/\[zz\]\.flow\.json; flows found are .*flows\/a\.flow\.json/);
 });
