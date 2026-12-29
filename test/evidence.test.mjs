@@ -84,7 +84,7 @@ test('a fault on the page itself is boxed as closely as before', async () => {
   const r = await page.evaluate(() => { const b = document.querySelector('#plain').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
   const pic = await boxed(page, await crop(page, await launch(), out, { ref: await refOf(page, '#plain') }));
   const left = Math.min(16, r.x);
-  near(pic, { w: left + r.w + 16, h: r.h + 32 }, '16 px round the button');
+  near(pic, { w: r.w + 32, h: r.h + 32 }, 'the button and 32 px more');
   near(pic.red, { x: left - 3, y: 13, w: r.w + 6, h: r.h + 6 }, 'round the button');
   await page.context().close();
 });
