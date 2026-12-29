@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Late</title></head>
+<body>
+<main>
+<h1>Books</h1>
+<script>
+// The answer begins 10 s after it is asked for: the page is still all that time, then the button comes.
+fetch('/events').then(() => { document.querySelector('main').append(Object.assign(document.createElement('button'), { textContent: 'Offer a book' })); });
+</script>
+</main>
+</body></html>

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Countdown</title></head>
+<body>
+<main>
+<h1>Books</h1>
+<p>Ready in 8</p>
+<button hidden>Offer a book</button>
+<script>
+let left = 8;
+const tick = setInterval(() => {
+  document.querySelector('p').firstChild.data = `Ready in ${--left}`;
+  if (left) return;
+  clearInterval(tick);
+  document.querySelector('button').hidden = false;
+}, 1000);
+</script>
+</main>
+</body></html>

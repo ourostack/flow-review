@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Slow body</title></head>
+<body>
+<main>
+<h1>Books</h1>
+<script>
+fetch('/slow-body').then((r) => r.text()).then(() => { document.querySelector('main').append(Object.assign(document.createElement('button'), { textContent: 'Offer a book' })); });
+</script>
+</main>
+</body></html>
