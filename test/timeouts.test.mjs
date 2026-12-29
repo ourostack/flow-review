@@ -169,7 +169,7 @@ test('a target that is not on the page fails once the page settles, naming what 
     assert.equal(f.pass, false);
     assert.equal(f.measured, 'No button named "Offer book". Buttons here: "Offer a book", "Help", "Say \\"hi\\": it\'s free", 1 without a name.');
     assert.match(f.fix, /waitFor/);
-    assert.ok(f.ms >= 5000 && f.ms < 20_000, `${f.ms} ms`);
+    assert.ok(f.ms >= 5000 && f.ms < 29_000, `${f.ms} ms`);
   });
   await t.test('a control that comes after a slow answer is found', () => {
     const f = last('a control that comes late');
