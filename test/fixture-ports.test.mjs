@@ -22,8 +22,12 @@ test('no two test files serve a flow on the same port', async () => {
       if (REFUSED[file]?.includes(name)) continue;
       // Loaded, not read: a flow can take its app from another one it imports.
       const flow = await loadFlow(name, root);
-      for (const [, url, served] of JSON.stringify(flow).matchAll(/(?:127\.0\.0\.1|localhost):(\d+)|serve\.mjs (\d+)/g)) {
-        const port = url ?? served;
+      // A fixture's own script can take a port the flow doesn't name, such as its browser's debugging port.
+      const named = JSON.stringify(flow);
+      const scripts = new Set(named.match(/(?:test\/fixtures|examples)\/[\w./-]+\.mjs/g) ?? []);
+      const said = [named, ...[...scripts].map((script) => fs.readFileSync(path.join(root, script), 'utf8'))].join('\n');
+      for (const [, url, served, debugging] of said.matchAll(/(?:127\.0\.0\.1|localhost):(\d+)|serve\.mjs (\d+)|--remote-debugging-port=(\d+)/g)) {
+        const port = url ?? served ?? debugging;
         users.set(port, (users.get(port) ?? new Set()).add(file));
       }
     }
