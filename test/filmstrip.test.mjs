@@ -15,6 +15,7 @@ import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
 import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, missedIntervalNotices, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
+import { debuggingPort } from './fixtures/filmstrip/debugging-port.mjs';
 import { sayWhatItWaitsFor } from './helpers.mjs';
 import { settle } from '../lib/web.mjs';
 
@@ -1602,6 +1603,31 @@ test('CDP boot fixture starts its own browser when the old debugging port is occ
     child.kill('SIGTERM');
     await ended;
     await new Promise((resolve) => occupied.close(resolve));
+  }
+});
+
+test('CDP boot fixture waits for the whole debugging port, and says so when Chrome never writes one', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-debugging-port-'));
+  const file = path.join(profile, 'DevToolsActivePort');
+  try {
+    let settled = false;
+    const late = debuggingPort(profile, { timeoutMs: 20_000 }).finally(() => { settled = true; });
+    for (const partial of [null, '', '53']) {
+      if (partial !== null) fs.writeFileSync(file, partial);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(settled, false, `still waiting with ${JSON.stringify(partial)} written`);
+    }
+    fs.writeFileSync(file, '53211\n/devtools/browser/made-up');
+    assert.equal(await late, 53211);
+
+    fs.rmSync(file);
+    await assert.rejects(debuggingPort(profile, { timeoutMs: 200 }), /wrote no whole debugging port/);
+    let looks = 0;
+    await assert.rejects(debuggingPort(profile, { timeoutMs: 20_000, running: () => (looks += 1) < 3 }), /Chrome exited before it wrote/);
+    fs.writeFileSync(file, 'none\n');
+    await assert.rejects(debuggingPort(profile, { timeoutMs: 20_000 }), /invalid debugging port: "none"/);
+  } finally {
+    fs.rmSync(profile, { recursive: true, force: true });
   }
 });
 

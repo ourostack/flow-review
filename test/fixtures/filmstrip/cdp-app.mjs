@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { launchBrowser } from '../../../lib/browser.mjs';
+import { debuggingPort } from './debugging-port.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const appServer = http.createServer((req, res) => {
@@ -40,8 +41,8 @@ try {
   await session.detach();
   const profile = command.arguments.find((arg) => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length);
   if (!profile) throw new Error('Chrome did not report its profile directory');
-  port = Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Chrome reported an invalid debugging port');
+  // Within the 60 s a flow gives its app to say where it listens, counted from this process's start, so it can say what failed.
+  port = await debuggingPort(profile, { running: () => browser.isConnected(), timeoutMs: 50_000 - performance.now() });
 } catch (error) {
   throw new Error(`test Chrome CDP endpoint discovery failed: ${error.message}`);
 }
