@@ -697,6 +697,43 @@ test('a read brings every value back as it was, whatever the page has done to it
   }
 });
 
+test('a page that holds still sends its sample once, and each change once', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    // The SVG text's place in the layout is NaN, which equals nothing, itself included.
+    await page.setContent('<main><p id="moved">Moved</p><svg width="80" height="30"><text x="5" y="20">Drawn</text></svg></main>');
+    // Both takes, each after the page has been sampled at least three more times.
+    const take = async (command) => {
+      await page.evaluate(() => new Promise((resolve) => {
+        const look = () => (window.__flowReviewFilmstripFrames.frames.length >= 3 ? resolve() : requestAnimationFrame(look));
+        look();
+      }));
+      const { samples, times } = await observe(page, command);
+      assert.ok(times.length >= 3, `every sample's time is kept: ${times.length}`);
+      return samples.map((sample) => sample.geometry.elements.find((e) => e.selector === '#moved').rect.x);
+    };
+    const move = (x) => page.evaluate((left) => {
+      window.__flowReviewFilmstripFrames.frames.length = 0;
+      document.querySelector('#moved').style.marginLeft = `${left}px`;
+    }, x);
+    await observe(page, 'start');
+    const [home, ...more] = await take('nextChanged');
+    assert.deepEqual(more, []);
+    assert.deepEqual(await take('nextChanged'), []);
+    await move(10);
+    assert.deepEqual(await take('nextChanged'), [home + 10]);
+    await move(0);
+    assert.deepEqual(await take('nextChanged'), [home]);
+    assert.deepEqual(await take('stopChanged'), []);
+    await observe(page, 'start');
+    assert.deepEqual(await take('stopChanged'), [home]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a test that runs out of time says what it was waiting for, and one that ends does not', { timeout: 60_000 }, () => {
   const file = path.join(root, '.scratch/test-ran-out/cases.mjs');
   fs.mkdirSync(path.dirname(file), { recursive: true });
