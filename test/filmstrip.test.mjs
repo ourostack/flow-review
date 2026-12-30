@@ -15,6 +15,7 @@ import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
 import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
+import { sayWhatItWaitsFor } from './helpers.mjs';
 import { settle } from '../lib/web.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -624,36 +625,6 @@ test('a slow geometry sample does not make the sampler skip the frames after it'
   }
 });
 
-/**
- * Says what a test was waiting for if it runs out of time (#614): the step it was on, the calls to its page still
- * unanswered, and how long the slowest others took. Node's own message says only that it timed out.
- */
-function sayWhatItWaitedFor(t) {
-  const startedAt = performance.now();
-  const since = (at) => `${Math.round(performance.now() - at)} ms`;
-  const steps = [];
-  const calls = [];
-  t.signal.addEventListener('abort', () => {
-    const waiting = calls.filter((call) => call.ms === undefined).map((call) => `${call.name}, asked ${since(call.at)} ago`);
-    const slowest = calls.filter((call) => call.ms !== undefined).sort((a, b) => b.ms - a.ms).slice(0, 5).map((call) => `${call.name} ${call.ms} ms`);
-    console.error([`"${t.name}" ran out of time after ${since(startedAt)}, load average ${os.loadavg()[0].toFixed(1)} on ${os.availableParallelism()} cores`,
-      `steps: ${steps.join(', ')}`, `unanswered: ${waiting.join('; ') || 'none'}`, `slowest answered: ${slowest.join('; ') || 'none'}`].join('\n  '));
-  });
-  return {
-    step: (name) => steps.push(`${name} at ${since(startedAt)}`),
-    watch: (page) => {
-      for (const method of ['evaluate', 'screenshot']) {
-        const original = page[method].bind(page);
-        page[method] = async (...args) => {
-          const call = { name: typeof args[1] === 'string' ? `${method} ${args[1]}` : method, at: performance.now() };
-          calls.push(call);
-          try { return await original(...args); } finally { call.ms = Math.round(performance.now() - call.at); }
-        };
-      }
-    },
-  };
-}
-
 test('what the sampler took leaves the page as one string, not copied value by value', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
@@ -664,7 +635,7 @@ test('what the sampler took leaves the page as one string, not copied value by v
     await page.setContent('<main><p id="moving">Moving</p><p>Second</p></main>');
     await page.evaluate(() => {
       let drawn = 0;
-      const draw = () => { document.querySelector('#moving').style.marginLeft = `${++drawn}px`; requestAnimationFrame(draw); };
+      const draw = () => { document.querySelector('#moving').style.marginLeft = `${++drawn % 100}px`; requestAnimationFrame(draw); };
       requestAnimationFrame(draw);
     });
     const evaluate = page.evaluate.bind(page);
@@ -683,17 +654,77 @@ test('what the sampler took leaves the page as one string, not copied value by v
       assert.ok(moved(samples) > 5, `${take} brings every position the page drew: ${moved(samples)}`);
       assert.ok(values(sent) <= 2, `${take} sent ${values(sent)} separate values for ${samples.length} samples`);
     }
-    // A library that gives arrays a toJSON of their own (Prototype did) changes what JSON writes, not what is read.
-    await evaluate(() => { Array.prototype.toJSON = function () { return `[${this.length}]`; }; });
-    const { geometry } = await observe(page);
-    assert.deepEqual(geometry.elements.map((e) => e.text), ['Moving Second', 'Moving', 'Second']);
   } finally {
     await browser.close();
   }
 });
 
-test('the sampler skips no frame in which the page changed', { timeout: 20_000 }, async (t) => {
-  const at = sayWhatItWaitedFor(t);
+test('a read brings every value back as it was, whatever the page has done to its own JSON', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    // An SVG element has no offsets: its place in the layout is NaN and its size undefined, and neither is 0 to a detector.
+    await page.setContent('<main><p>Naïve “quotes”, 12:34; \\ and 🙂</p><svg width="80" height="30"><text x="5" y="20">Drawn</text></svg></main>');
+    const read = async () => {
+      const geometries = [(await observe(page)).geometry, (await observe(page, 'opened')).sample.geometry];
+      for (const [take, samplesOf] of [['drain', (taken) => taken], ['nextChanged', (taken) => taken.samples], ['stopChanged', (taken) => taken.samples]]) {
+        await observe(page, 'start');
+        await page.evaluate(() => new Promise((resolve) => {
+          const look = () => (window.__flowReviewFilmstripFrames.frames.length ? resolve() : requestAnimationFrame(look));
+          look();
+        }));
+        geometries.push(samplesOf(await observe(page, take))[0].geometry);
+      }
+      return geometries;
+    };
+    const plain = await read();
+    const [{ elements }] = plain;
+    assert.deepEqual(elements.find((e) => e.selector === 'text').layoutRect, { x: NaN, y: NaN, width: undefined, height: undefined });
+    assert.equal(elements.find((e) => e.selector === 'p').text, 'Naïve “quotes”, 12:34; \\ and 🙂');
+    for (const geometry of plain) assert.deepEqual(geometry, plain[0]);
+    const changes = [
+      ...['Number', 'Boolean', 'String', 'Array', 'Object'].map((name) => `${name}.prototype.toJSON = () => 'changed'`),
+      "JSON.stringify = () => 'changed'",
+      "JSON.stringify = () => { throw new Error('changed'); }",
+    ];
+    for (const change of changes) {
+      await page.evaluate((code) => { document.head.append(Object.assign(document.createElement('script'), { textContent: code })); }, change);
+      for (const geometry of await read()) assert.deepEqual(geometry, plain[0], change);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a test that runs out of time says what it was waiting for, and one that ends does not', { timeout: 60_000 }, () => {
+  const file = path.join(root, '.scratch/test-ran-out/cases.mjs');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `import test from 'node:test';
+import { sayWhatItWaitsFor } from '../../test/helpers.mjs';
+const page = () => ({ evaluate: async () => {}, screenshot: () => new Promise((resolve) => setTimeout(resolve, 60_000)) });
+test('passes', (t) => sayWhatItWaitsFor(t, async (at) => { at.step('working'); }));
+test('fails', (t) => sayWhatItWaitsFor(t, async (at) => { at.step('working'); throw new Error('wrong'); }));
+test('hangs', { timeout: 300 }, (t) => sayWhatItWaitsFor(t, async (at) => {
+  const watched = page();
+  at.watch(watched);
+  at.step('capturing');
+  await watched.evaluate(() => {}, 'sample');
+  await watched.screenshot();
+}));
+test.after(() => setImmediate(() => process.exit()));
+`);
+  try {
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const { stderr } = spawnSync(process.execPath, [file], { cwd: root, encoding: 'utf8', env, timeout: 50_000 });
+    assert.deepEqual(stderr.match(/"[^"]*" ran out of time/g), ['"hangs" ran out of time'], stderr);
+    assert.match(stderr, /steps: capturing at \d+ ms\n +unanswered: screenshot, asked \d+ ms ago\n +slowest answered: evaluate sample \d+ ms/);
+  } finally {
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
+test('the sampler skips no frame in which the page changed', { timeout: 20_000 }, (t) => sayWhatItWaitsFor(t, async (at) => {
   at.step('launching the browser');
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
@@ -718,7 +749,12 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
     at.step('capturing');
     const { record } = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'changing-frames',
-      action: () => new Promise((resolve) => setTimeout(resolve, 600)),
+      // Until the page has drawn 40 frames, not for a set time: a WebKit just started for the first time drew one in 600 ms.
+      action: () => page.evaluate(() => new Promise((resolve) => {
+        const from = window.__drawn.length;
+        const look = () => (window.__drawn.length >= from + 40 ? resolve() : requestAnimationFrame(look));
+        look();
+      })),
       intervalMs: 100, observationMs: 100, maxWindowMs: 3000,
     });
     at.step('captured');
@@ -733,7 +769,7 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
     at.step('closing the browser');
     await browser.close();
   }
-});
+}));
 
 test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
