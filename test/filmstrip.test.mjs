@@ -13,7 +13,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, missedIntervalNotices, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { sayWhatItWaitsFor } from './helpers.mjs';
 import { settle } from '../lib/web.mjs';
@@ -71,7 +71,8 @@ function traceFilmstrip(strip) {
   const timing = (sample) => sample
     ? `${sample.startMs}..${sample.endMs} ms (estimated ${sample.estimatedAtMs} ms)`
     : 'none';
-  const shown = (geometry) => (geometry?.elements ?? []).slice(0, 20)
+  const shown = (geometry) => (geometry?.elements ?? [])
+    .filter((element) => ['#busy-indicator', '#content', '#readable', '#flicker-content', '#delayed'].includes(element.selector))
     .map(({ selector, visible, opacity, rect }) => `${selector} visible=${visible} opacity=${opacity?.toFixed?.(2)} rect=${JSON.stringify(rect)}`)
     .join(' ');
   return [
@@ -155,6 +156,36 @@ test('an interval without a screenshot counts as captured only when every window
   },
   'the second interval has no sample from window 1, and nothing was sampled in the last');
   assert.deepEqual(settleMissedIntervals([], samples), { missed: 0, sampleOnly: 0, missedIntervals: [] });
+  const intervals = [
+    { fromMs: 100, toMs: 200, windows: [0, 1] },
+    { fromMs: 200, toMs: 300, windows: [1, 0] },
+    { fromMs: 300, toMs: 400, windows: [0, 1] },
+    { fromMs: 400, toMs: 500, windows: [0] },
+    { fromMs: 600, toMs: 700, windows: [0] },
+  ];
+  const timed = [{ window: 0, atMs: 50 }, { window: 1, atMs: 300 }, { window: 0, atMs: 700 }];
+  const settled = settleMissedIntervals(intervals, timed);
+  assert.equal(settled.missed, 5);
+  assert.deepEqual(missedIntervalNotices(settled.missedIntervals, timed, new Map([[0, 'main'], [1, 'popup']])), [
+    'scheduled frame intervals [100, 300) ms missed (2 intervals); main: no sample; nearest before 50 ms, after 700 ms; popup: no sample; nearest before none, after 300 ms',
+    'scheduled frame intervals [300, 500) ms missed (2 intervals); main: no sample; nearest before 50 ms, after 700 ms',
+    'scheduled frame interval [600, 700) ms missed; main: no sample; nearest before 50 ms, after 700 ms',
+  ]);
+  const longStall = settleMissedIntervals(Array.from({ length: 10 }, (_, i) => ({
+    fromMs: i * 100, toMs: (i + 1) * 100, windows: [0],
+  })), []);
+  assert.equal(longStall.missed, 10);
+  assert.deepEqual(missedIntervalNotices(longStall.missedIntervals, [], new Map()), [
+    'scheduled frame intervals [0, 1000) ms missed (10 intervals); window-1: no sample; nearest before none, after none',
+  ]);
+});
+
+test('a filmstrip trace includes fixture elements beyond the first twenty', () => {
+  const selectors = ['#busy-indicator', '#content', '#readable', '#flicker-content', '#delayed'];
+  const elements = [...Array.from({ length: 20 }, (_, i) => ({ selector: `#other-${i}` })), ...selectors.map((selector) => ({ selector }))];
+  const trace = traceFilmstrip({ frames: [{ geometry: { elements } }], settleGeometry: [], endpoints: [] });
+  for (const selector of selectors) assert.ok(trace.includes(`${selector} visible=`), trace);
+  assert.ok(!trace.includes('#other-'), trace);
 });
 
 test('a read that a held page kept waiting does not make the hold count as captured', () => {
@@ -865,7 +896,7 @@ test('capture reports a genuinely missed interval and a transition past its limi
     const stallStart = stalledFrame.sampleTiming.image.startMs;
     const stallEnd = stallStart + stallMs;
     const missedNotice = missed.record.notices.find((notice) => {
-      const interval = notice.match(/scheduled frame interval \[(\d+), (\d+)\) ms missed/);
+      const interval = notice.match(/scheduled frame intervals? \[(\d+), (\d+)\) ms missed/);
       return interval && Number(interval[1]) < stallEnd && Number(interval[2]) > stallStart;
     });
     assert.ok(missedNotice, `a missed interval intersects the screenshot stall [${stallStart}, ${stallEnd}) ms\n${traceFilmstrip(missed.record)}`);
