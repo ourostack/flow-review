@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const flow = 'test/fixtures/flows/agent.flow.json';
-const cli = (...args) => spawnSync(process.execPath, ['bin/flow-review.mjs', ...args], { cwd: root, encoding: 'utf8' });
+const cliWith = (env, ...args) => spawnSync(process.execPath, ['bin/flow-review.mjs', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
+const cli = (...args) => cliWith({}, ...args);
 
 test('empty check selections are refused before replacing a report', (t) => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-options-'));
@@ -40,7 +41,6 @@ test('repeated scalar options are refused instead of dropping a value', () => {
     ['run', flow, '--cells=agent', '--cells=typo'],
     ['run', flow, '--fail-on', 'fields', '--fail-on', 'none'],
     ['run', flow, '--only', 'fields', '--only', 'exit'],
-    ['run', flow, '--filmstrip', '--filmstrip'],
     ['run', flow, '--engine', 'chromium', '--engines', 'webkit'],
     ['parity', 'run', 'missing.json', '--only', 'first', '--only', 'second'],
     ['constrain', '--print', '--cpu', '1', '--cpu', '2'],
@@ -49,6 +49,43 @@ test('repeated scalar options are refused instead of dropping a value', () => {
     assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
     assert.match(r.stderr, /more than once|only one of them/, r.stderr);
   }
+});
+
+test('engines named in the environment follow the same rule, and a blank one means the default', (t) => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-options-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(out, 'report.json'), 'previous report');
+  for (const value of [',', 'chromium,', 'chromium, ,webkit']) {
+    const r = cliWith({ FLOW_REVIEW_ENGINE: value }, 'run', flow, '--out', out);
+    assert.equal(r.status, 2, `${JSON.stringify(value)}: ${r.stderr}`);
+    assert.match(r.stderr, /FLOW_REVIEW_ENGINE .*engines are chromium, webkit, msedge/);
+    assert.equal(fs.readFileSync(path.join(out, 'report.json'), 'utf8'), 'previous report');
+  }
+  for (const value of ['', ' ', 'chromium, webkit']) assert.equal(cliWith({ FLOW_REVIEW_ENGINE: value }, 'validate', flow).status, 0, JSON.stringify(value));
+  assert.equal(cliWith({ FLOW_REVIEW_ENGINE: ',' }, 'validate', flow, '--engine', 'webkit').status, 0);
+});
+
+test('a blank comparison or profile is refused instead of skipped', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-options-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const known = path.join(dir, 'known.json');
+  fs.writeFileSync(known, JSON.stringify({ about: 'none yet', entries: [] }));
+  assert.equal(cli('known-failing', '--check', known).status, 0);
+  assert.equal(cli('known-failing', '--check', known, '--base', path.join(dir, 'missing.json')).status, 0);
+  const base = cli('known-failing', '--check', known, '--base', '');
+  assert.equal(base.status, 2, base.stderr);
+  assert.match(base.stderr, /--base is blank/);
+  const constrained = cli('run', flow, '--constrained', '');
+  assert.equal(constrained.status, 2, constrained.stderr);
+  assert.match(constrained.stderr, /profiles are .*old-windows-laptop/);
+});
+
+test('a switch given twice still means on, so judge folds in every file', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-options-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const r = cli('judge', '--merge', path.join(dir, 'a.json'), '--merge', path.join(dir, 'b.json'), '--report', dir);
+  assert.doesNotMatch(r.stderr, /more than once/);
+  assert.match(cli('--help').stdout, /only merge --flows repeats/);
 });
 
 test('omitted selections, none and repeated merge flows remain supported', (t) => {
@@ -73,9 +110,10 @@ test('the action omits a blank only input and passes a blank fail-on input', (t)
   const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
   const script = action.split('    - name: flow-review ${{ inputs.command }}')[1].split('      run: |\n')[1].split('    - name: Upload the report')[0].replace(/^        /gm, '');
   const env = { ...process.env, GITHUB_ACTION_PATH: root, CMD: 'run', FLOWS: flow, SHARD: '1/1', ONLY: '', OUT: path.join(out, 'report'), GITHUB_OUTPUT: path.join(out, 'output'), GITHUB_STEP_SUMMARY: path.join(out, 'summary') };
-  for (const [failOn, expected] of [['any', 1], ['', 2]]) {
-    const r = spawnSync('bash', ['-e', '-c', script], { cwd: root, encoding: 'utf8', env: { ...env, FAIL_ON: failOn } });
+  for (const [CMD, FLOW_REVIEW_ENGINE, failOn, expected] of [['run', '', 'any', 1], ['run', '', '', 2], ['run', 'chromium,', 'any', 2], ['merge', 'chromium,', 'any', 2]]) {
+    const r = spawnSync('bash', ['-e', '-c', script], { cwd: root, encoding: 'utf8', env: { ...env, CMD, FLOW_REVIEW_ENGINE, FAIL_ON: failOn, REPORTS: '', COVERAGE: 'gated' } });
     assert.equal(r.status, 0, r.stderr);
+    if (expected === 2) assert.match(r.stderr, /has an empty part/);
     assert.match(fs.readFileSync(env.GITHUB_OUTPUT, 'utf8'), new RegExp(`exit-code=${expected}(?:\\n|$)`));
     fs.rmSync(env.GITHUB_OUTPUT);
     fs.rmSync(env.OUT, { recursive: true, force: true });

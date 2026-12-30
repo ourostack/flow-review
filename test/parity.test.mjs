@@ -309,6 +309,9 @@ export async function setup({ launchGuarded }) {
       assert.equal(refused.code, 2, `${JSON.stringify(only)}: ${refused.stderr}`);
       assert.match(refused.stderr, /they are .*rooms\/stream-layout/);
     }
+    const blank = cli('run', 'spec.json', '--adapter', 'adapter.mjs', '--out', 'out', '--baseline', '');
+    assert.equal(blank.status, 2, blank.stderr);
+    assert.match(blank.stderr, /--baseline is blank/);
     const issues = cli('issues', 'out/parity.json', '--spec', 'spec.json');
     assert.equal(issues.status, 0);
     assert.equal(issues.stdout.trim().split('\n').length, 2);
