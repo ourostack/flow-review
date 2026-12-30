@@ -15,6 +15,7 @@ import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
 import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
+import { sayWhatItWaitsFor } from './helpers.mjs';
 import { settle } from '../lib/web.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -624,11 +625,150 @@ test('a slow geometry sample does not make the sampler skip the frames after it'
   }
 });
 
-test('the sampler skips no frame in which the page changed', { timeout: 20_000 }, async () => {
+test('what the sampler took leaves the page as one string, not copied value by value', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
   const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
   try {
     const page = await browser.newPage();
+    // Playwright copies an answer on the page's main thread, one value at a time. For the samples between two screencast
+    // pictures that held the page for over 104 ms on a busy machine, and a flicker that long went unsampled (#614).
+    await page.setContent('<main><p id="moving">Moving</p><p>Second</p></main>');
+    await page.evaluate(() => {
+      let drawn = 0;
+      const draw = () => { document.querySelector('#moving').style.marginLeft = `${++drawn % 100}px`; requestAnimationFrame(draw); };
+      requestAnimationFrame(draw);
+    });
+    const evaluate = page.evaluate.bind(page);
+    let sent;
+    page.evaluate = async (fn, arg) => { sent = await evaluate(fn, arg); return sent; };
+    const values = (value) => (value && typeof value === 'object' ? Object.values(value).reduce((n, v) => n + values(v), 1) : 1);
+    const sampled = () => evaluate(() => new Promise((resolve) => {
+      const look = () => (window.__flowReviewFilmstripFrames.frames.length > 5 ? resolve() : requestAnimationFrame(look));
+      look();
+    }));
+    const moved = (samples) => new Set(samples.map(({ geometry }) => geometry.elements.find((e) => e.text === 'Moving').rect.x)).size;
+    for (const [take, samplesOf] of [['drain', (taken) => taken], ['nextChanged', (taken) => taken.samples], ['stopChanged', (taken) => taken.samples]]) {
+      await observe(page, 'start');
+      await sampled();
+      const samples = samplesOf(await observe(page, take));
+      assert.ok(moved(samples) > 5, `${take} brings every position the page drew: ${moved(samples)}`);
+      assert.ok(values(sent) <= 2, `${take} sent ${values(sent)} separate values for ${samples.length} samples`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a read brings every value back as it was, whatever the page has done to its own JSON', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    // An SVG element has no offsets: its place in the layout is NaN and its size undefined, and neither is 0 to a detector.
+    await page.setContent('<main><p>Naïve “quotes”, 12:34; \\ and 🙂</p><svg width="80" height="30"><text x="5" y="20">Drawn</text></svg></main>');
+    const read = async () => {
+      const geometries = [(await observe(page)).geometry, (await observe(page, 'opened')).sample.geometry];
+      for (const [take, samplesOf] of [['drain', (taken) => taken], ['nextChanged', (taken) => taken.samples], ['stopChanged', (taken) => taken.samples]]) {
+        await observe(page, 'start');
+        await page.evaluate(() => new Promise((resolve) => {
+          const look = () => (window.__flowReviewFilmstripFrames.frames.length ? resolve() : requestAnimationFrame(look));
+          look();
+        }));
+        geometries.push(samplesOf(await observe(page, take))[0].geometry);
+      }
+      return geometries;
+    };
+    const plain = await read();
+    const [{ elements }] = plain;
+    assert.deepEqual(elements.find((e) => e.selector === 'text').layoutRect, { x: NaN, y: NaN, width: undefined, height: undefined });
+    assert.equal(elements.find((e) => e.selector === 'p').text, 'Naïve “quotes”, 12:34; \\ and 🙂');
+    for (const geometry of plain) assert.deepEqual(geometry, plain[0]);
+    const changes = [
+      ...['Number', 'Boolean', 'String', 'Array', 'Object'].map((name) => `${name}.prototype.toJSON = () => 'changed'`),
+      "JSON.stringify = () => 'changed'",
+      "JSON.stringify = () => { throw new Error('changed'); }",
+    ];
+    for (const change of changes) {
+      await page.evaluate((code) => { document.head.append(Object.assign(document.createElement('script'), { textContent: code })); }, change);
+      for (const geometry of await read()) assert.deepEqual(geometry, plain[0], change);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a page that holds still sends its sample once, and each change once', { timeout: 60_000 }, async () => {
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    const page = await browser.newPage();
+    // The SVG text's place in the layout is NaN, which equals nothing, itself included.
+    await page.setContent('<main><p id="moved">Moved</p><svg width="80" height="30"><text x="5" y="20">Drawn</text></svg></main>');
+    // Both takes, each after the page has been sampled at least three more times.
+    const take = async (command) => {
+      await page.evaluate(() => new Promise((resolve) => {
+        const look = () => (window.__flowReviewFilmstripFrames.frames.length >= 3 ? resolve() : requestAnimationFrame(look));
+        look();
+      }));
+      const { samples, times } = await observe(page, command);
+      assert.ok(times.length >= 3, `every sample's time is kept: ${times.length}`);
+      return samples.map((sample) => sample.geometry.elements.find((e) => e.selector === 'p').rect.x);
+    };
+    const move = (x) => page.evaluate((left) => {
+      window.__flowReviewFilmstripFrames.frames.length = 0;
+      document.querySelector('#moved').style.marginLeft = `${left}px`;
+    }, x);
+    await observe(page, 'start');
+    const [home, ...more] = await take('nextChanged');
+    assert.deepEqual(more, []);
+    assert.deepEqual(await take('nextChanged'), []);
+    await move(10);
+    assert.deepEqual(await take('nextChanged'), [home + 10]);
+    await move(0);
+    assert.deepEqual(await take('nextChanged'), [home]);
+    assert.deepEqual(await take('stopChanged'), []);
+    await observe(page, 'start');
+    assert.deepEqual(await take('stopChanged'), [home]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a test that runs out of time says what it was waiting for, and one that ends does not', { timeout: 60_000 }, () => {
+  const file = path.join(root, '.scratch/test-ran-out/cases.mjs');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `import test from 'node:test';
+import { sayWhatItWaitsFor } from '../../test/helpers.mjs';
+const page = () => ({ evaluate: async () => {}, screenshot: () => new Promise((resolve) => setTimeout(resolve, 60_000)) });
+test('passes', (t) => sayWhatItWaitsFor(t, async (at) => { at.step('working'); }));
+test('fails', (t) => sayWhatItWaitsFor(t, async (at) => { at.step('working'); throw new Error('wrong'); }));
+test('hangs', { timeout: 300 }, (t) => sayWhatItWaitsFor(t, async (at) => {
+  const watched = page();
+  at.watch(watched);
+  at.step('capturing');
+  await watched.evaluate(() => {}, 'sample');
+  await watched.screenshot();
+}));
+test.after(() => setImmediate(() => process.exit()));
+`);
+  try {
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const { stderr } = spawnSync(process.execPath, [file], { cwd: root, encoding: 'utf8', env, timeout: 50_000 });
+    assert.deepEqual(stderr.match(/"[^"]*" ran out of time/g), ['"hangs" ran out of time'], stderr);
+    assert.match(stderr, /steps: capturing at \d+ ms\n +unanswered: screenshot, asked \d+ ms ago\n +slowest answered: evaluate sample \d+ ms/);
+  } finally {
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+});
+
+test('the sampler skips no frame in which the page changed', { timeout: 20_000 }, (t) => sayWhatItWaitsFor(t, async (at) => {
+  at.step('launching the browser');
+  const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+  const browser = await launchBrowser(engine === 'webkit' ? webkit : chromium, launchOptionsFor(engine));
+  try {
+    at.step('opening the page');
+    const page = await browser.newPage();
+    at.watch(page);
     // Every sample reads #slow's text, which takes 8 ms: long enough that the sampler would skip the next frame to spare
     // the main thread, short enough that the next frame comes inside the skip. The page moves #pill 1 px on every frame
     // and notes each position, so each position is on screen for one frame, as a one-frame defect is (#601).
@@ -643,11 +783,18 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
       requestAnimationFrame(draw);
     });
     page.context().newCDPSession = async () => { throw new Error('CDP intentionally unavailable for interval-sampler test'); };
+    at.step('capturing');
     const { record } = await captureTransition({
       page, browser, outDir: incompleteScratch, step: 'changing-frames',
-      action: () => new Promise((resolve) => setTimeout(resolve, 600)),
+      // Until the page has drawn 40 frames, not for a set time: a WebKit just started for the first time drew one in 600 ms.
+      action: () => page.evaluate(() => new Promise((resolve) => {
+        const from = window.__drawn.length;
+        const look = () => (window.__drawn.length >= from + 40 ? resolve() : requestAnimationFrame(look));
+        look();
+      })),
       intervalMs: 100, observationMs: 100, maxWindowMs: 3000,
     });
+    at.step('captured');
     const sampled = new Set(record.geometrySamples.map((s) => s.geometry.elements.find((e) => e.selector?.includes('pill') || e.kind === 'control')?.rect.x));
     const drawn = await page.evaluate(() => window.__drawn);
     const first = Math.min(...[...sampled].filter(Number.isFinite));
@@ -656,9 +803,10 @@ test('the sampler skips no frame in which the page changed', { timeout: 20_000 }
     assert.ok(last - first > 10, `positions ${first}-${last} sampled`);
     assert.deepEqual(missed, [], `positions the page drew for one frame that no sample saw, of ${first}-${last}`);
   } finally {
+    at.step('closing the browser');
     await browser.close();
   }
-});
+}));
 
 test('capture reports a genuinely missed interval and a transition past its limit', { timeout: 60_000 }, async () => {
   const engine = process.env.FLOW_REVIEW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
