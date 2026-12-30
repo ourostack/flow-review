@@ -13,7 +13,7 @@ import { chromium, webkit } from 'playwright';
 import { launchBrowser } from '../lib/browser.mjs';
 import { PAGE_SCRIPT } from '../lib/checks.mjs';
 import { launchOptionsFor } from '../lib/engines.mjs';
-import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
+import { analyzeFilmstrip, blankPicture, clockAhead, observe, captureTransition, likerNext, longestSampleGap, missedIntervalNotices, newestPage, pageShown, pairLateScreencastFrame, pairScreencastGeometry, phaseForScreencastFrame, sameClock, settleMissedIntervals, showsPaint, surestAnchors, takeSample, timeUnpairedSamples, waitForFilmstripSlot } from '../lib/filmstrip.mjs';
 import { validate } from '../lib/schema.mjs';
 import { sayWhatItWaitsFor } from './helpers.mjs';
 import { settle } from '../lib/web.mjs';
@@ -64,6 +64,24 @@ async function inspectEvidenceImage(file, box) {
   } finally {
     await browser.close();
   }
+}
+
+function traceFilmstrip(strip) {
+  if (!strip) return 'no filmstrip';
+  const timing = (sample) => sample
+    ? `${sample.startMs}..${sample.endMs} ms (estimated ${sample.estimatedAtMs} ms)`
+    : 'none';
+  const shown = (geometry) => (geometry?.elements ?? [])
+    .filter((element) => ['#busy-indicator', '#content', '#readable', '#flicker-content', '#delayed'].includes(element.selector))
+    .map(({ selector, visible, opacity, rect }) => `${selector} visible=${visible} opacity=${opacity?.toFixed?.(2)} rect=${JSON.stringify(rect)}`)
+    .join(' ');
+  return [
+    `step=${strip.step} method=${strip.captureMethod} effectiveIntervalMs=${strip.effectiveIntervalMs} transitionWindowMs=${strip.transitionWindowMs} truncated=${strip.truncated} complete=${strip.complete} contactSheet=${strip.contactSheet}`,
+    `errors=${JSON.stringify(strip.errors)} notices=${JSON.stringify(strip.notices)}`,
+    ...strip.frames.map((frame) => `frame ${frame.index} ${frame.phase} window=${frame.windowName} scheduled=${frame.scheduledMs} ms screenshot=${timing(frame.sampleTiming?.image)} geometry=${timing(frame.sampleTiming?.geometry)} page=${frame.pageTimeMs} ms ${shown(frame.geometry)}`),
+    ...strip.settleGeometry.map((sample) => `settle window=${sample.windowName} at=${sample.atMs} ms geometry=${timing(sample.sampleTiming)} page=${sample.pageTimeMs} ms ${shown(sample.geometry)}`),
+    ...strip.endpoints.map((sample) => `endpoint window=${sample.windowName} at=${sample.atMs} ms geometry=${timing(sample.sampleTiming)} page=${sample.pageTimeMs} ms ${shown(sample.geometry)}`),
+  ].join('\n');
 }
 
 test('an early timer wake cannot move the scheduled filmstrip slot backwards', async () => {
@@ -128,9 +146,46 @@ test('an interval without a screenshot counts as captured only when every window
     { fromMs: 400, toMs: 600, windows: [0, 1] },
     { fromMs: 600, toMs: 800, windows: [0, 1] },
     { fromMs: 800, toMs: 1000, windows: [0] },
-  ], samples), { missed: 2, sampleOnly: 2 },
+  ], samples), {
+    missed: 2,
+    sampleOnly: 2,
+    missedIntervals: [
+      { fromMs: 400, toMs: 600, windows: [1] },
+      { fromMs: 800, toMs: 1000, windows: [0] },
+    ],
+  },
   'the second interval has no sample from window 1, and nothing was sampled in the last');
-  assert.deepEqual(settleMissedIntervals([], samples), { missed: 0, sampleOnly: 0 });
+  assert.deepEqual(settleMissedIntervals([], samples), { missed: 0, sampleOnly: 0, missedIntervals: [] });
+  const intervals = [
+    { fromMs: 100, toMs: 200, windows: [0, 1] },
+    { fromMs: 200, toMs: 300, windows: [1, 0] },
+    { fromMs: 300, toMs: 400, windows: [0, 1] },
+    { fromMs: 400, toMs: 500, windows: [0] },
+    { fromMs: 600, toMs: 700, windows: [0] },
+  ];
+  const timed = [{ window: 0, atMs: 50 }, { window: 1, atMs: 300 }, { window: 0, atMs: 700 }];
+  const settled = settleMissedIntervals(intervals, timed);
+  assert.equal(settled.missed, 5);
+  assert.deepEqual(missedIntervalNotices(settled.missedIntervals, timed, new Map([[0, 'main'], [1, 'popup']])), [
+    'scheduled frame intervals [100, 300) ms missed (2 intervals); main: no sample; nearest before 50 ms, after 700 ms; popup: no sample; nearest before none, after 300 ms',
+    'scheduled frame intervals [300, 500) ms missed (2 intervals); main: no sample; nearest before 50 ms, after 700 ms',
+    'scheduled frame interval [600, 700) ms missed; main: no sample; nearest before 50 ms, after 700 ms',
+  ]);
+  const longStall = settleMissedIntervals(Array.from({ length: 10 }, (_, i) => ({
+    fromMs: i * 100, toMs: (i + 1) * 100, windows: [0],
+  })), []);
+  assert.equal(longStall.missed, 10);
+  assert.deepEqual(missedIntervalNotices(longStall.missedIntervals, [], new Map()), [
+    'scheduled frame intervals [0, 1000) ms missed (10 intervals); window-1: no sample; nearest before none, after none',
+  ]);
+});
+
+test('a filmstrip trace includes fixture elements beyond the first twenty', () => {
+  const selectors = ['#busy-indicator', '#content', '#readable', '#flicker-content', '#delayed'];
+  const elements = [...Array.from({ length: 20 }, (_, i) => ({ selector: `#other-${i}` })), ...selectors.map((selector) => ({ selector }))];
+  const trace = traceFilmstrip({ frames: [{ geometry: { elements } }], settleGeometry: [], endpoints: [] });
+  for (const selector of selectors) assert.ok(trace.includes(`${selector} visible=`), trace);
+  assert.ok(!trace.includes('#other-'), trace);
 });
 
 test('a read that a held page kept waiting does not make the hold count as captured', () => {
@@ -140,7 +195,13 @@ test('a read that a held page kept waiting does not make the hold count as captu
   const anchors = [{ window: 0, documentId: 'a', atMs: 50, pageTimeMs: 1050, uncertaintyMs: 2 }, held, { window: 1, documentId: 'a', atMs: 60, pageTimeMs: 90, uncertaintyMs: 200 }];
   const samples = [1100, 1410, 1426, 1460, 1500].map((at) => ({ window: 0, at, geometry: { documentId: 'a' } }));
   const slots = [{ fromMs: 200, toMs: 300, windows: [0] }, { fromMs: 300, toMs: 400, windows: [0] }];
-  assert.deepEqual(settleMissedIntervals(slots, timeUnpairedSamples(samples, surestAnchors(anchors), null)), { missed: 2, sampleOnly: 0 });
+  assert.deepEqual(settleMissedIntervals(slots, timeUnpairedSamples(samples, surestAnchors(anchors), null)), {
+    missed: 2, sampleOnly: 0,
+    missedIntervals: [
+      { fromMs: 200, toMs: 300, windows: [0] },
+      { fromMs: 300, toMs: 400, windows: [0] },
+    ],
+  });
   assert.deepEqual(surestAnchors(anchors).map((a) => [a.window, a.atMs]), [[0, 50], [1, 60]], 'each window keeps its own, however unsure');
 });
 
@@ -829,6 +890,19 @@ test('capture reports a genuinely missed interval and a transition past its limi
     assert.ok(missed.record.missedIntervals > 0, `sampled every ${missed.record.effectiveIntervalMs} ms: ${JSON.stringify(missed.record.errors)}`);
     assert.equal(missed.record.complete, false);
     assert.ok(missed.findings.some((finding) => finding.detector === 'capture' && finding.incomplete));
+    const stalledFrame = missed.record.frames.find((frame) => frame.sampleTiming.image.endMs - frame.sampleTiming.image.startMs >= stallMs - 5);
+    assert.ok(stalledFrame, `a screenshot spans the ${stallMs} ms stall: ${JSON.stringify(missed.record.frames.map((frame) => frame.sampleTiming.image))}`);
+    assert.ok(stalledFrame.windowName, `the stalled frame names its window\n${traceFilmstrip(missed.record)}`);
+    const stallStart = stalledFrame.sampleTiming.image.startMs;
+    const stallEnd = stallStart + stallMs;
+    const missedNotice = missed.record.notices.find((notice) => {
+      const interval = notice.match(/scheduled frame intervals? \[(\d+), (\d+)\) ms missed/);
+      return interval && Number(interval[1]) < stallEnd && Number(interval[2]) > stallStart;
+    });
+    assert.ok(missedNotice, `a missed interval intersects the screenshot stall [${stallStart}, ${stallEnd}) ms\n${traceFilmstrip(missed.record)}`);
+    assert.ok(missedNotice.includes(`${stalledFrame.windowName}: no sample; nearest before `)
+      && /nearest before (?:\d+ ms|none), after (?:\d+ ms|none)/.test(missedNotice),
+    `the missed interval names its unsampled window and nearest samples\n${traceFilmstrip(missed.record)}`);
     // No geometry was sampled during the stall, so a change shorter than that could be missed, and the record says so.
     assert.ok(missed.record.longestSampleGapMs >= stallMs - 5, `longest stretch without a sample: ${missed.record.longestSampleGapMs} ms, for a ${stallMs} ms stall`);
     assert.ok(missed.record.notices.some((n) => n.includes(`no geometry was sampled for ${missed.record.longestSampleGapMs} ms`) && /shorter than that can be missed/.test(n)),
@@ -1457,20 +1531,8 @@ test('opt-in run emits a standalone complete packet and records real defects and
   ];
   for (const [step, detector] of expected) {
     const finding = findings.find((f) => f.check === 'filmstrip' && f.step === step && f.detector === detector);
-    // A miss prints the step's capture: when each frame, settle and endpoint geometry was taken, and what it showed.
-    const trace = () => {
-      const strip = report.filmstrips.find((s) => s.step === step);
-      if (!strip) return 'no filmstrip';
-      const shown = (geometry) => (geometry?.elements ?? []).filter((e) => ['#flicker-content', '#delayed'].includes(e.selector))
-        .map((e) => `${e.selector} visible=${e.visible} opacity=${e.opacity?.toFixed?.(2)} y=${e.rect?.y}`).join(' ');
-      return [
-        `method=${strip.captureMethod} complete=${strip.complete} errors=${JSON.stringify(strip.errors)} notices=${JSON.stringify(strip.notices)}`,
-        ...strip.frames.map((f) => `frame ${f.index} ${f.phase} shot=${f.screenshotAtMs} geom=${f.geometryAtMs} page=${f.pageTimeMs} ${shown(f.geometry)}`),
-        ...strip.settleGeometry.map((o) => `settle ${o.atMs} page=${o.pageTimeMs} ${shown(o.geometry)}`),
-        ...strip.endpoints.map((o) => `endpoint ${o.atMs} page=${o.pageTimeMs} ${shown(o.geometry)}`),
-      ].join('\n');
-    };
-    assert.ok(finding && finding.pass === false && !finding.incomplete, `${step} should fail ${detector}\n${JSON.stringify(finding)}\n${finding?.pass === false && !finding.incomplete ? '' : trace()}`);
+    const strip = report.filmstrips.find((item) => item.step === step);
+    assert.ok(finding && finding.pass === false && !finding.incomplete, `${step} should fail ${detector}\n${JSON.stringify(finding)}\n${traceFilmstrip(strip)}`);
     assert.ok(finding.evidence && fs.statSync(path.join(scratch, finding.evidence)).size > 0, `${step} ${detector} has a cropped evidence image`);
   }
   const jumpFinding = findings.find((finding) => finding.step === 'jump' && finding.detector === 'post-settle-jump');
@@ -1491,7 +1553,7 @@ test('opt-in run emits a standalone complete packet and records real defects and
   assert.ok(report.filmstrips.length > 0, 'transitions produce filmstrips without a rubric');
   const incomplete = report.filmstrips.filter((strip) => !strip.complete);
   assert.deepEqual(incomplete.map(({ step, errors, missedIntervals, truncated }) => ({ step, errors, missedIntervals, truncated })),
-    [], 'all captured transitions are complete');
+    [], `all captured transitions are complete; missed-interval trace:\n${incomplete.map(traceFilmstrip).join('\n')}`);
   assert.ok(report.filmstrips.some((strip) => strip.step === 'popup-continue' && strip.frames.some((frame) => frame.windowName === 'filmstrip-preview')), 'a declared journey step runs in the named popup');
   assert.ok(findings.some((f) => f.step === 'popup-done' && f.check === 'step' && f.pass), 'the named popup journey reaches its expected result');
   for (const step of ['chrome-behind', 'chrome-transparent']) {
