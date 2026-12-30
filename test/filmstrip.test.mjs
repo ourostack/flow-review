@@ -1490,8 +1490,28 @@ test('opt-in run emits a standalone complete packet and records real defects and
     'normal accordion content reflow is not misclassified as visual separation');
   assert.ok(report.filmstrips.length > 0, 'transitions produce filmstrips without a rubric');
   const incomplete = report.filmstrips.filter((strip) => !strip.complete);
+  const trace = incomplete.map((strip) => ({
+    step: strip.step,
+    errors: strip.errors,
+    missedIntervals: strip.missedIntervals,
+    longestSampleGapMs: strip.longestSampleGapMs,
+    notices: strip.notices,
+    frames: strip.frames.map((frame) => ({
+      window: frame.windowName,
+      index: frame.index,
+      scheduledMs: frame.scheduledMs,
+      screenshotAtMs: frame.screenshotAtMs,
+      screenshot: frame.sampleTiming?.image,
+      geometryAtMs: frame.geometryAtMs,
+      pageAtMs: frame.pageTimeMs,
+      geometrySample: frame.sampleTiming?.geometry,
+      geometry: frame.geometry?.elements
+        .filter((element) => ['#busy-indicator', '#readable', '#content', '#delayed'].includes(element.selector))
+        .map(({ selector, visible, opacity, rect }) => ({ selector, visible, opacity, rect })),
+    })),
+  }));
   assert.deepEqual(incomplete.map(({ step, errors, missedIntervals, truncated }) => ({ step, errors, missedIntervals, truncated })),
-    [], 'all captured transitions are complete');
+    [], `all captured transitions are complete; missed-interval trace:\n${JSON.stringify(trace, null, 2)}`);
   assert.ok(report.filmstrips.some((strip) => strip.step === 'popup-continue' && strip.frames.some((frame) => frame.windowName === 'filmstrip-preview')), 'a declared journey step runs in the named popup');
   assert.ok(findings.some((f) => f.step === 'popup-done' && f.check === 'step' && f.pass), 'the named popup journey reaches its expected result');
   for (const step of ['chrome-behind', 'chrome-transparent']) {
