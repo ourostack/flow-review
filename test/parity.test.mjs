@@ -144,6 +144,11 @@ test('a data-only capability counts the records that meet its floors; samples mu
   assert.deepEqual(pickSamples(keyless, { n: 2 }).map((x) => x.h), pickSamples([...keyless].reverse(), { n: 2 }).map((x) => x.h));
 });
 
+test('only names surfaces or capabilities of the spec; an empty or unknown one is refused before any record is read', async () => {
+  const run = (only) => runParity({ spec, records: () => assert.fail('no record is read'), only });
+  for (const only of [[], [''], ['', ''], ['rooms', ''], ['rooms', 'typo'], ['rooms/typo']]) await assert.rejects(run(only), /unknown surface or capability .*they are .*rooms\/stream-layout/, JSON.stringify(only));
+});
+
 test('samples are the same whatever order the records come in, and hashes are salted and never the key', () => {
   const a = pickSamples(rooms, { n: 2, salt: 's' }).map((x) => x.h);
   const b = pickSamples([...rooms].reverse(), { n: 2, salt: 's' }).map((x) => x.h);
@@ -297,6 +302,13 @@ export async function setup({ launchGuarded }) {
     assert.match(run.stdout, /regression rooms\/stream-layout: pass -> gap/);
     const report = JSON.parse(fs.readFileSync(path.join(dir, 'out/parity.json'), 'utf8'));
     assert.deepEqual(report.results.map((r) => r.capability), ['stream-layout', 'quotes', 'names']);
+    for (const only of ['', ',', 'rooms/stream-layuot']) {
+      const refused = await new Promise((resolve) => {
+        import('node:child_process').then(({ execFile }) => execFile(process.execPath, [path.join(root, 'bin/flow-review.mjs'), 'parity', 'run', 'spec.json', '--adapter', 'adapter.mjs', '--out', 'out', '--baseline', 'baseline.json', '--only', only], { cwd: dir, encoding: 'utf8' }, (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stderr })));
+      });
+      assert.equal(refused.code, 2, `${JSON.stringify(only)}: ${refused.stderr}`);
+      assert.match(refused.stderr, /they are .*rooms\/stream-layout/);
+    }
     const issues = cli('issues', 'out/parity.json', '--spec', 'spec.json');
     assert.equal(issues.status, 0);
     assert.equal(issues.stdout.trim().split('\n').length, 2);

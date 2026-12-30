@@ -22,6 +22,13 @@ test('empty check selections are refused before replacing a report', (t) => {
       assert.equal(fs.readFileSync(path.join(out, 'report.json'), 'utf8'), 'previous report');
     }
   }
+  for (const option of ['--engine', '--engines']) {
+    for (const value of ['', 'chromium,']) {
+      const r = cli('run', flow, '--out', out, option, value);
+      assert.equal(r.status, 2, `${option} ${JSON.stringify(value)}: ${r.stderr}`);
+      assert.match(r.stderr, /engines are chromium, webkit, msedge/);
+    }
+  }
   const merge = cli('merge', '--out', out, '--fail-on', '');
   assert.equal(merge.status, 2, merge.stderr);
   assert.match(merge.stderr, /checks are .*axe.*fields/);
@@ -40,7 +47,7 @@ test('repeated scalar options are refused instead of dropping a value', () => {
   ]) {
     const r = cli(...args);
     assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
-    assert.match(r.stderr, /repeated|repeat|more than once/, r.stderr);
+    assert.match(r.stderr, /more than once|only one of them/, r.stderr);
   }
 });
 
