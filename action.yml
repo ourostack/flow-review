@@ -17,7 +17,7 @@ inputs:
     description: A known-failing list (default flows/flow-review-known-failing.json when it is there, relative to working-directory). Its cells' failures are reported as known; a listed case that passes, or no longer runs, is a failing known finding (in an unsharded run, and in merge).
     default: ''
   fail-on:
-    description: any, none, or a comma list of checks that fail the step.
+    description: any, none, or a comma list of checks that fail the step. A blank value is an error.
     default: any
   only:
     description: Comma list of checks to run (default all).
@@ -96,7 +96,8 @@ runs:
       run: |
         need=()
         msedge=false
-        IFS=',' read -ra list <<< "${ENGINE:-chromium}"
+        [[ "$ENGINE" = *[![:space:]]* ]] || ENGINE=chromium
+        IFS=',' read -ra list <<< "$ENGINE"
         for e in "${list[@]}"; do
           e="$(echo "$e" | tr -d '[:space:]')"
           case "$e" in
@@ -187,7 +188,7 @@ runs:
         if [ "$CMD" = merge ]; then
           for g in "${flows[@]}"; do args+=(--flows "$g"); done
           set +e
-          [ -n "$FLOW_REVIEW_ENGINE" ] && args+=(--engine "$FLOW_REVIEW_ENGINE")
+          [[ "$FLOW_REVIEW_ENGINE" = *[![:space:]]* ]] && args+=(--engine "$FLOW_REVIEW_ENGINE")
           [ -n "$KNOWN_FAILING" ] && args+=(--known-failing "$KNOWN_FAILING")
           node "$GITHUB_ACTION_PATH/bin/flow-review.mjs" merge "${dirs[@]}" --out "$OUT" --fail-on "$FAIL_ON" --coverage "$COVERAGE" "${args[@]}"
           code=$?
