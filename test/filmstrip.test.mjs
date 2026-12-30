@@ -712,7 +712,7 @@ test('a page that holds still sends its sample once, and each change once', { ti
       }));
       const { samples, times } = await observe(page, command);
       assert.ok(times.length >= 3, `every sample's time is kept: ${times.length}`);
-      return samples.map((sample) => sample.geometry.elements.find((e) => e.selector === '#moved').rect.x);
+      return samples.map((sample) => sample.geometry.elements.find((e) => e.selector === 'p').rect.x);
     };
     const move = (x) => page.evaluate((left) => {
       window.__flowReviewFilmstripFrames.frames.length = 0;
