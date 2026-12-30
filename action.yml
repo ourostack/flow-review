@@ -96,7 +96,8 @@ runs:
       run: |
         need=()
         msedge=false
-        IFS=',' read -ra list <<< "${ENGINE:-chromium}"
+        [[ "$ENGINE" = *[![:space:]]* ]] || ENGINE=chromium
+        IFS=',' read -ra list <<< "$ENGINE"
         for e in "${list[@]}"; do
           e="$(echo "$e" | tr -d '[:space:]')"
           case "$e" in
@@ -187,7 +188,7 @@ runs:
         if [ "$CMD" = merge ]; then
           for g in "${flows[@]}"; do args+=(--flows "$g"); done
           set +e
-          [ -n "$FLOW_REVIEW_ENGINE" ] && args+=(--engine "$FLOW_REVIEW_ENGINE")
+          [[ "$FLOW_REVIEW_ENGINE" = *[![:space:]]* ]] && args+=(--engine "$FLOW_REVIEW_ENGINE")
           [ -n "$KNOWN_FAILING" ] && args+=(--known-failing "$KNOWN_FAILING")
           node "$GITHUB_ACTION_PATH/bin/flow-review.mjs" merge "${dirs[@]}" --out "$OUT" --fail-on "$FAIL_ON" --coverage "$COVERAGE" "${args[@]}"
           code=$?

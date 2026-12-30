@@ -62,7 +62,7 @@ test('engines named in the environment follow the same rule, and a blank one mea
     assert.equal(fs.readFileSync(path.join(out, 'report.json'), 'utf8'), 'previous report');
   }
   for (const value of ['', ' ', 'chromium, webkit']) assert.equal(cliWith({ FLOW_REVIEW_ENGINE: value }, 'validate', flow).status, 0, JSON.stringify(value));
-  assert.equal(cliWith({ FLOW_REVIEW_ENGINE: ',' }, 'validate', flow, '--engine', 'webkit').status, 0);
+  assert.equal(cliWith({ FLOW_REVIEW_ENGINE: ',' }, 'list', flow, '--engine', 'webkit').status, 0);
 });
 
 test('a blank comparison or profile is refused instead of skipped', (t) => {
@@ -80,12 +80,28 @@ test('a blank comparison or profile is refused instead of skipped', (t) => {
   assert.match(constrained.stderr, /profiles are .*old-windows-laptop/);
 });
 
-test('a switch given twice still means on, so judge folds in every file', (t) => {
+test('a switch given twice still means on, so judge reads every file', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-options-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify({ captures: [], moments: [] }));
+  fs.writeFileSync(path.join(dir, 'findings.jsonl'), '');
   const r = cli('judge', '--merge', path.join(dir, 'a.json'), '--merge', path.join(dir, 'b.json'), '--report', dir);
-  assert.doesNotMatch(r.stderr, /more than once/);
+  assert.match(r.stderr, /a\.json: not JSON[^]*b\.json: not JSON/);
   assert.match(cli('--help').stdout, /only merge --flows repeats/);
+});
+
+test('an action engine of only spaces installs the default browser', (t) => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-review-action-engine-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
+  const script = action.split('    - name: Browsers for the engines')[1].split('      run: |\n')[1].split('    # Browser builds are per OS')[0].replace(/^        /gm, '');
+  for (const [ENGINE, browsers] of [['', 'chromium'], [' ', 'chromium'], ['chromium, webkit', 'chromium webkit']]) {
+    const GITHUB_OUTPUT = path.join(out, 'output');
+    fs.rmSync(GITHUB_OUTPUT, { force: true });
+    const r = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', env: { ...process.env, ENGINE, GITHUB_OUTPUT } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(GITHUB_OUTPUT, 'utf8').split('\n')[0], `browsers=${browsers}`);
+  }
 });
 
 test('omitted selections, none and repeated merge flows remain supported', (t) => {
@@ -110,7 +126,7 @@ test('the action omits a blank only input and passes a blank fail-on input', (t)
   const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
   const script = action.split('    - name: flow-review ${{ inputs.command }}')[1].split('      run: |\n')[1].split('    - name: Upload the report')[0].replace(/^        /gm, '');
   const env = { ...process.env, GITHUB_ACTION_PATH: root, CMD: 'run', FLOWS: flow, SHARD: '1/1', ONLY: '', OUT: path.join(out, 'report'), GITHUB_OUTPUT: path.join(out, 'output'), GITHUB_STEP_SUMMARY: path.join(out, 'summary') };
-  for (const [CMD, FLOW_REVIEW_ENGINE, failOn, expected] of [['run', '', 'any', 1], ['run', '', '', 2], ['run', 'chromium,', 'any', 2], ['merge', 'chromium,', 'any', 2]]) {
+  for (const [CMD, FLOW_REVIEW_ENGINE, failOn, expected] of [['run', '', 'any', 1], ['run', '', '', 2], ['run', 'chromium,', 'any', 2], ['merge', 'chromium,', 'any', 2], ['run', ' ', 'any', 1], ['merge', ' ', 'any', 3]]) {
     const r = spawnSync('bash', ['-e', '-c', script], { cwd: root, encoding: 'utf8', env: { ...env, CMD, FLOW_REVIEW_ENGINE, FAIL_ON: failOn, REPORTS: '', COVERAGE: 'gated' } });
     assert.equal(r.status, 0, r.stderr);
     if (expected === 2) assert.match(r.stderr, /has an empty part/);
