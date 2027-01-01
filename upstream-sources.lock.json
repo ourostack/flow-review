@@ -4,7 +4,7 @@
     {
       "id": "ourostack-ouro-ui-ax",
       "repository": "ourostack/ouro-ui",
-      "commit": "8a33a1c722410bb945fcdcb905889d5039efc0a6",
+      "commit": "8e38585e319928412ef155e3e54387d0663c0b45",
       "license": "MIT",
       "files": [
         {
@@ -75,7 +75,7 @@
         {
           "sourcePath": "registry/ouro/ax/flows.ts",
           "generatedPath": "lib/ouro-ui/registry/ouro/ax/flows.ts",
-          "sha256": "fd1d7d7bdaa1606426066926b35f8b90b0a1de2a1aba68042a67e28df8765117"
+          "sha256": "99b29052ea6e7e570bb8f67cbbdc34104de368c338e55285ffe8a0ff7cef1698"
         },
         {
           "sourcePath": "registry/ouro/ax/help.ts",
@@ -125,7 +125,7 @@
         {
           "sourcePath": "registry/ouro/ax/surfaces.ts",
           "generatedPath": "lib/ouro-ui/registry/ouro/ax/surfaces.ts",
-          "sha256": "e4b65cbc66b718c6e0cba5c169c4cf524ef52d480348dfae855fe03b7bcb516a"
+          "sha256": "63048f9487d4223c7ffd10448b6856152832bcff47c5b38cc79c0acab2778795"
         },
         {
           "sourcePath": "registry/ouro/ax/terminal.ts",
@@ -155,20 +155,20 @@
         {
           "sourcePath": "registry/ouro/ax/xray.ts",
           "generatedPath": "lib/ouro-ui/registry/ouro/ax/xray.ts",
-          "sha256": "36f0e3647396930e1cea0411659d7e29693e5b4803eac9e42d07720360bf1f27"
+          "sha256": "017b16bcb16c899de96aabad6857ae99d7b0ace0a61f06dfa3d8844165b0deac"
         }
       ]
     },
     {
       "id": "ourostack-ouro-ui-core-actions",
       "repository": "ourostack/ouro-ui-core",
-      "commit": "e558d49a123dd4b803a9ece2b415ba9b8a661350",
+      "commit": "45a72e89392b3d3542004ea966974eaa59d20246",
       "license": "MIT",
       "files": [
         {
           "sourcePath": "dist/actions/ouro-actions.mts",
           "generatedPath": "tools/ouro-actions/ouro-actions.mts",
-          "sha256": "6877fc9a19c6ffc909b4c9ced9a330655efad89ac30064e9c0d9d57d7d5a8c23"
+          "sha256": "c8e34a9f3d26a6d2d2fde2b032d499c0d64afd8b87ee8f74cda89440bd5ae01a"
         },
         {
           "sourcePath": "dist/ax/actions.claims.json",
@@ -178,7 +178,7 @@
         {
           "sourcePath": "dist-manifest.json",
           "generatedPath": "tools/ouro-actions/dist-manifest.json",
-          "sha256": "20b17ad5c1a3c7ae81b33036a2c998c48c7d2dd6021c3a3cf8b313f319055e12"
+          "sha256": "c45c47b224194ef8b499ffb18ea70e87e453c9de23c171744051affcf22ce0e1"
         }
       ]
     }
